@@ -10,13 +10,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = ('engine', 'relay', 'sgsm', 'server', 'stb-monitor', 'tools',
-              'bench', 'diagnostics')
+              'bench', 'diagnostics', 'bridge', 'deploy')
 TESTS = ('engine/temporal_selftest.py', 'engine/engine_selftest.py',
          'relay/preview_selftest.py', 'relay/enhance_selftest.py',
          'sgsm/selftest.py')
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--contract', action='store_true', help='Also validate the API contract and STB bridge')
+    args = parser.parse_args()
     if shutil.which('openssl') is None:
         raise SystemExit('openssl is required for the SGSM self-test.')
     for module in ('aiohttp', 'PIL'):
@@ -45,6 +49,11 @@ def main():
     for test in TESTS:
         print(f'\nRUN {test}', flush=True)
         subprocess.run([sys.executable, str(ROOT / test)], cwd=ROOT, check=True, timeout=120)
+    if args.contract:
+        import yaml
+        from openapi_spec_validator import validate
+        validate(yaml.safe_load((ROOT / 'contracts/backend-v1/openapi.yaml').read_text()))
+        subprocess.run([sys.executable, str(ROOT / 'bridge/selftest.py')], cwd=ROOT, check=True, timeout=120)
     print('\nALL PROJECT CHECKS PASSED', flush=True)
 
 

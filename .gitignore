@@ -57,3 +57,14 @@ models/*_openvino_model/
 models/*640.pt
 models/*416.pt
 models/manifest.json
+
+# Android source is versioned; local SDK paths, caches, APKs and signing keys are not.
+.gradle/
+**/build/
+**/local.properties
+.cxx/
+.externalNativeBuild/
+*.apk
+*.jks
+*.keystore
+*.bridge.lock

@@ -90,10 +90,10 @@ step "Perbarui STB (cadangan dulu)"
 TS=$(date +%Y%m%d-%H%M%S)
 stb "tar czf /opt/stb-bak-$TS.tgz --exclude=sgsm.db --exclude=engine.db --exclude=sessions -C /opt sgsm engine relay 2>/dev/null; ls -la /opt/stb-bak-$TS.tgz | awk '{print \"  cadangan\", \$9, \$5, \"byte\"}'"
 tar czf - -C sgsm app.py pipeline.py monitor.py store.py selftest.py static | stb "tar xzf - -C /opt/sgsm"
-tar czf - -C engine assoc.py core.py tracker.py temporal.py service.py replay.py engine_selftest.py temporal_selftest.py \
+tar czf - -C engine assoc.py core.py tracker.py temporal.py service.py backend_journal.py replay.py engine_selftest.py temporal_selftest.py \
   | stb "mkdir -p /opt/engine && tar xzf - -C /opt/engine"
 stb "python3 -c 'from PIL import Image' 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil"
-tar czf - -C relay relay.py nodes.py inference.py publisher.py image_enhance.py | stb "tar xzf - -C /opt/relay"
+tar czf - -C relay relay.py nodes.py inference.py publisher.py image_enhance.py frame_archive.py | stb "tar xzf - -C /opt/relay"
 ok "kode SGSM, engine, gateway terkirim"
 # Secrets go through stdin as JSON, never on a command line or in the output.
 stb "cat > /tmp/sg_env_update.py" <<'EOF'

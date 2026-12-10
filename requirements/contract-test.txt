@@ -1,0 +1,4 @@
+-r stb.txt
+PyYAML
+jsonschema
+openapi-spec-validator

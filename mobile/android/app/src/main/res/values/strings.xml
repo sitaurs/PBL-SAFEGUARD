@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">SafeGuard</string>
+    <string name="app_subtitle">Pemantauan APD</string>
+    <string name="app_purpose">Pemantauan APD dan tindak lanjut insiden</string>
+    <string name="login_account_title">Masuk akun SafeGuard</string>
+    <string name="login_service_unavailable">Layanan akun belum terhubung</string>
+    <string name="nav_home">Beranda</string>
+    <string name="nav_cameras">Kamera</string>
+    <string name="nav_incidents">Insiden</string>
+    <string name="nav_reports">Rekap</string>
+    <string name="nav_profile">Profil</string>
+    <string name="login_service_description">Login akun tersedia setelah layanan SafeGuard terhubung. Akun, hak akses, dan verifikasi akan diperiksa oleh server.</string>
+    <string name="user_area_banner">%1$s\nArea: %2$s</string>
+    <string name="backend_banner">Data layanan SafeGuard</string>
+</resources>

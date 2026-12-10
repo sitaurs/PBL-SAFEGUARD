@@ -59,6 +59,7 @@ from aiohttp import ClientSession, WSMsgType, web
 
 import nodes
 import image_enhance
+from frame_archive import FrameArchive
 from inference import SBX_URL, InferenceLink
 from publisher import OUT_FPS, Publisher, target_url
 
@@ -137,6 +138,8 @@ class Link:
         self.det, self.det_at = None, None  # last server APD result
         self.publisher = None  # Roboflow H.264 publisher for this camera
         self.infer = None  # sbx inference link for this camera (edge mode)
+        self.archive = FrameArchive()
+        self.preview_seq = None
         self.preview = None  # one latest JPEG; no per-viewer queue or camera connection
         self.preview_at = 0.0
         self.preview_time = 0.0
@@ -204,6 +207,9 @@ class Link:
         jpeg = data[FRAME_HEADER_SIZE:] if data[:4] == b'FRM1' else data
         if len(jpeg) >= 4 and jpeg.startswith(b'\xff\xd8') and b'\xff\xd9' in jpeg[-32:]:
             self.preview = jpeg
+            if data[:4] == b'FRM1' and len(data) > FRAME_HEADER_SIZE:
+                self.preview_seq = int.from_bytes(data[4:8], 'little')
+                self.archive.add(self.preview_seq, received_wall, jpeg)
             self.preview_original = original if original is not None else jpeg
             self.preview_profile = profile
             self.preview_at, self.preview_time = received_mono, received_wall
@@ -285,6 +291,7 @@ class Link:
             'up_s': round(now - self.since), 'dial_ms': self.dial_ms,
             'fps': round(len(self.recent) / span, 1),
             'kbps': round(sum(size for _, size in self.recent) / span / 1024),
+            'frame_received_at': self.preview_time or None,
             'frames': self.frames, 'mb': round(self.bytes / 1048576, 1),
             'mac': self.mac, 'proto': self.proto, 'fw': self.hello.get('fw'), 'sensor': self.hello.get('sensor'),
             'dup_id': self.dup, 'hb': self.hb_count,
@@ -574,10 +581,29 @@ async def api_preview(request):
                'X-Frame-Received-At': str(link.preview_time),
                'X-Frame-Age': f'{max(0, time.monotonic()-link.preview_at):.3f}',
                'X-Frame-Processing': profile,
-               'X-Frame-Sensor': str(link.hello.get('sensor') or '')}
+               'X-Frame-Sensor': str(link.hello.get('sensor') or ''),
+               'X-Source-Frame-Seq': str(link.preview_seq) if link.preview_seq is not None else ''}
     if request.headers.get('If-None-Match') == etag:
         return web.Response(status=304, headers=headers)
     return web.Response(body=(link.preview_original or link.preview) if raw else link.preview, content_type='image/jpeg', headers=headers)
+
+
+async def api_evidence_frame(request):
+    local_only(request)
+    try:
+        seq, at = int(request.query['seq']), float(request.query['at'])
+        if not 0 <= seq <= 4294967295 or not 0 < at <= time.time() + 300:
+            raise ValueError()
+    except (KeyError, ValueError, OverflowError):
+        raise web.HTTPBadRequest(text='invalid frame reference')
+    link = next((l for l in request.app['stats'].links if l.id == request.match_info['camera'] and not l.dup), None)
+    frame, quality = link.archive.select(seq, at, time.time()) if link else (None, None)
+    if frame is None:
+        raise web.HTTPNotFound(text='evidence frame unavailable')
+    seq, captured, jpeg = frame
+    return web.Response(body=jpeg, content_type='image/jpeg', headers={
+        'Cache-Control': 'no-store', 'X-Frame-Received-At': str(captured),
+        'X-Source-Frame-Seq': str(seq), 'X-Match-Quality': quality})
 
 
 def link_for(app, mac):
@@ -703,6 +729,7 @@ def main():
     app.add_routes([web.get('/ws/camera', camera_ws), web.get('/health', health),
                     web.get('/stats', stats_view), web.get('/api/nodes', api_nodes),
                     web.get('/api/preview/{camera}', api_preview),
+                    web.get('/api/evidence/{camera}', api_evidence_frame),
                     web.post('/api/nodes/{node}/{what}', api_node_post), web.get('/api/ledger', api_ledger),
                     web.get('/api/results', api_results)])
     app.on_startup.append(on_startup)

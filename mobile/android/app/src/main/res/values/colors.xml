@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- APD Monitoring Safeguard Palette -->
+    <color name="primary">#FF000000</color>
+    <color name="primary_dark">#FF000000</color>
+    <color name="primary_light">#FF000000</color>
+    <color name="accent_safety">#F59E0B</color>
+    <color name="accent_safety_dark">#D97706</color>
+    <color name="whatsapp_green">#25D366</color>
+    <color name="whatsapp_green_dark">#128C7E</color>
+    <color name="bg_light">#F8FAFC</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_main">#FF000000</color>
+    <color name="text_secondary">#475569</color>
+    <color name="text_black">#FF000000</color>
+    <color name="input_bg">#F1F5F9</color>
+    <color name="error_red">#DC2626</color>
+    <color name="success_green">#16A34A</color>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.MonitoringSafeguard" parent="Base.Theme.MonitoringSafeguard">
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

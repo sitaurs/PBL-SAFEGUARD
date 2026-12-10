@@ -1,0 +1,16 @@
+[Unit]
+Description=SafeGuard outbound backend bridge
+After=network-online.target safeguard-engine.service flint-relay.service
+Wants=network-online.target
+ConditionPathExists=/opt/safeguard-bridge/bridge.env
+[Service]
+Type=simple
+WorkingDirectory=/opt/safeguard-bridge
+EnvironmentFile=/opt/safeguard-bridge/bridge.env
+ExecStart=/usr/bin/python3 /opt/safeguard-bridge/bridge.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

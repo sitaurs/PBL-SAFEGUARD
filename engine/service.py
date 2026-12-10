@@ -24,11 +24,12 @@ import sys
 import time
 from pathlib import Path
 
-from aiohttp import ClientSession, ClientTimeout, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
+import backend_journal as journal
 
 RELAY = os.environ.get('ENGINE_RELAY', 'http://127.0.0.1:8081')
 PIPELINE = Path(os.environ.get('ENGINE_PIPELINE', '/opt/sgsm/pipeline.json'))
@@ -44,16 +45,29 @@ log = logging.getLogger('engine')
 class Store:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
+        if path != ":memory:": os.chmod(path, 0o600)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.execute('CREATE TABLE IF NOT EXISTS incidents (id TEXT PRIMARY KEY, cam TEXT, opened REAL, '
                         'closed REAL, state TEXT, data TEXT)')
         self.db.execute('CREATE TABLE IF NOT EXISTS events (t REAL, cam TEXT, kind TEXT, data TEXT)')
         self.db.commit()
+        journal.setup(self.db)
+        self.saved_cache = {}
+        with self.db:
+            for row in self.db.execute('SELECT data FROM incidents').fetchall():
+                old = json.loads(row[0])
+                journal.record(self.db, old, now=old.get('closed') or old['opened'])
 
     def save(self, inc):
-        self.db.execute('INSERT OR REPLACE INTO incidents VALUES (?,?,?,?,?,?)',
-                        (inc['id'], inc['cam'], inc['opened'], inc['closed'], inc['state'], json.dumps(inc)))
-        self.db.commit()
+        encoded = json.dumps(inc, sort_keys=True, separators=(',', ':'))
+        key = (inc['id'], inc['opened'])
+        if self.saved_cache.get(key) == encoded:
+            return
+        with self.db:
+            self.db.execute('INSERT OR REPLACE INTO incidents VALUES (?,?,?,?,?,?)',
+                            (inc['id'], inc['cam'], inc['opened'], inc['closed'], inc['state'], encoded))
+            journal.record(self.db, inc)
+        self.saved_cache[key] = encoded
 
     def open_incidents(self):
         return [json.loads(r[0]) for r in self.db.execute("SELECT data FROM incidents WHERE state='open'")]
@@ -203,9 +217,40 @@ class Service:
             for ce in self.cams.values():
                 ce.tick(now)
                 await self.flush(http, ce, now)
-                for inc in ce.to_save:
+                pending = list(ce.to_save)
+                if ce.incident and not any(i is ce.incident for i in pending):
+                    pending.append(ce.incident)
+                for inc in pending:
                     self.store.save(inc)
+                    if journal.evidence_pending(self.store.db, inc):
+                        await self.capture_evidence(http, inc)
                 ce.to_save.clear()
+
+    async def capture_evidence(self, http, inc):
+        jpeg = None
+        at, seq, quality = None, None, None
+        try:
+            async with http.get(RELAY + '/api/evidence/' + inc['cam'],
+                                params={'seq': str(inc['source_frame_seq']), 'at': str(inc['source_frame_at'])},
+                                timeout=ClientTimeout(total=0.5)) as response:
+                if response.status == 200 and response.content_type == 'image/jpeg':
+                    parts, size = [], 0
+                    async for chunk in response.content.iter_chunked(65536):
+                        size += len(chunk)
+                        if size > 5242880: raise ValueError('evidence too large')
+                        parts.append(chunk)
+                    jpeg = b''.join(parts)
+                    at = float(response.headers['X-Frame-Received-At'])
+                    seq = int(response.headers['X-Source-Frame-Seq'])
+                    quality = response.headers['X-Match-Quality']
+                    if quality not in ('exact_frame', 'nearest_frame') or jpeg[:2] != bytes((255, 216)) or bytes((255, 217)) not in jpeg[-32:]:
+                        jpeg = None
+        except (ClientError, OSError, asyncio.TimeoutError, ValueError, KeyError):
+            pass
+        if shutil.disk_usage(Path(DB).resolve().parent).free < DISK_MIN_MB << 20:
+            jpeg = None
+        journal.capture(self.store.db, inc, jpeg, at, seq, quality,
+                        max_bytes=max(1, int(os.environ.get('ENGINE_EVIDENCE_SPOOL_MB', '256'))) << 20)
 
     async def flush(self, http, ce, now):
         keep = []

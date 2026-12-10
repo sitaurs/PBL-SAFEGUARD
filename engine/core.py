@@ -42,6 +42,7 @@ class CameraEngine:
         self.times = deque()     # t of analysed frames (fps)
         self.mode, self.mode_target, self.mode_since = T.STALE, T.STALE, None
         self.last_t = None
+        self.frame_reference = {}
         self.stale_since = None
         self.incident, self.hold_until, self.pending_exit = None, 0.0, {}
         self.outbox, self.events = [], deque(maxlen=200)
@@ -119,6 +120,7 @@ class CameraEngine:
             self.reset_people(t, f'model diganti {self.profile} -> {r.get("profile")}')
         self.profile = r.get('profile')
         self.last_t = t
+        self.frame_reference = {'source_frame_seq': r.get('seq'), 'source_frame_at': t}
         self.counts['results'] += 1
         self.times.append(t)
         self.update_mode(t)
@@ -239,7 +241,7 @@ class CameraEngine:
             'id': f'{self.cam}-{stamp}-{self.n}'[-32:], 'cam': self.cam, 'opened': t, 'closed': None, 'state': 'open',
             'kinds': sorted(kinds), 'max_violators': len(viol), 'violators_now': len(viol), 'cycles': 1,
             'last_alarm': t, 'muted': False, 'monitoring_lost': False, 'clear_since': None, 'reason': None,
-            'alarm_error': None}
+            'alarm_error': None, **self.frame_reference}
         self.command(t, 'start', inc)
         self.save(inc)
         self.event(t, 'incident_open', incident=inc['id'], kinds=inc['kinds'], violators=len(viol))

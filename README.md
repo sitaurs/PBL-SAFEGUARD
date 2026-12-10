@@ -37,6 +37,9 @@ tetap memakai frame yang diterima gateway.
 | [`sgsm/`](sgsm/) | Backend dan antarmuka web SGSM di STB. |
 | [`server/`](server/) | Server inferensi YOLO dan halaman viewer server. |
 | [`stb-monitor/`](stb-monitor/) | Layanan status/layout OLED di STB serta firmware monitor ESP32 dan NodeMCU ESP8266. |
+| [`mobile/android/`](mobile/android/) | Aplikasi Android Java yang memakai API backend untuk login, kamera, foto, insiden, penanganan, rekap dan administrasi. |
+| [`bridge/`](bridge/) | Penghubung HTTPS STB ke backend, jurnal SQLite, antrean retry, bukti JPEG dan preview. |
+| [`contracts/backend-v1/`](contracts/backend-v1/) | Kontrak OpenAPI draft yang diberikan tim serta catatan integrasi. |
 | [`models/`](models/) | Empat bobot model `.pt`, keterangan profil, dan checksum. |
 | [`tools/`](tools/) | Konfigurasi USB, OTA, pencatat FPS, simulator kamera, dan alat pengembangan. |
 | [`bench/`](bench/) | Pengukuran kapasitas server dan jaringan. |
@@ -77,12 +80,22 @@ tetap memakai frame yang diterima gateway.
 - **PSD:** pengelompokan pengamatan berdasarkan waktu dan filter temporal
   moving average untuk membentuk keputusan APD. UNKNOWN tidak diperlakukan
   sebagai bukti aman. Lihat [arsitektur mesin keputusan](docs/handoff/ARSITEKTUR_DECISION_ENGINE.md).
-- **Pemrograman Mobile Java:** aplikasi Android masih dalam tahap perencanaan;
-  kode aplikasi Android belum tersedia di repositori ini.
+- **Pemrograman Mobile Java:** aplikasi native Java ada di `mobile/android/`.
+  Data operasional berasal dari API; tidak ada login lokal atau mode data simulasi.
 
-Integrasi peringatan foto melalui **GOWA/WhatsApp** juga masih rencana, belum
-menjadi fitur yang diimplementasikan di kode ini. Rencana lama tidak selalu
-menggambarkan fitur yang sudah berjalan.
+Klien Android dan bridge STB mengikuti kontrak backend versi `0.1.0-draft`.
+Backend aplikasi dan worker **GOWA/WhatsApp** dikerjakan terpisah oleh tim.
+Kode penghubung sudah tersedia; koneksi operasional memerlukan backend yang
+berjalan, registry, akun, serta device token gateway yang sebenarnya.
+Rencana lama tidak selalu menggambarkan fitur yang sudah berjalan.
+
+## Integrasi aplikasi dan STB
+
+Lihat [panduan integrasi](docs/INTEGRASI_BACKEND.md),
+[aplikasi Android](mobile/android/README.md), dan
+[instalasi bridge STB](bridge/README.md).
+Backend yang belum tersedia ditampilkan sebagai belum terhubung, tanpa data contoh.
+Alat mock dan fixture hanya dipakai untuk pengujian lokal.
 
 ## Konfigurasi dan berkas lokal
 
