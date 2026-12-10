@@ -1,4 +1,4 @@
-# SafeGuard Android 1.3 — aplikasi API
+# SafeGuard Android 1.4 — aplikasi API
 
 Aplikasi Java native yang seluruh data operasionalnya berasal dari backend.
 Tidak menyediakan akun lokal, pemilih role, OTP lokal, atau data simulasi.
@@ -7,12 +7,14 @@ Akun dibuat admin; role dan area berasal dari server.
 ## Menjalankan
 
 1. Buka proyek di Android Studio atau pasang APK SafeGuard.
-2. Masukkan origin HTTPS backend, nama akun, dan kata sandi yang diberikan admin.
+2. Alamat backend tim sudah terisi. Masukkan nama akun dan kata sandi admin.
+   Alamat tetap dapat diganti untuk instalasi lain.
 3. Login berhasil hanya setelah backend mengonfirmasi sesi.
 4. Dashboard, kamera, insiden, foto, laporan dan notifikasi dibaca melalui API.
 
-Backend tim masih dikembangkan. Tanpa alamat/server yang tersedia, aplikasi
-menampilkan keadaan belum terhubung; tidak menggantinya dengan data contoh.
+Origin bawaan: `https://safeguard-api.43.156.234.114.sslip.io`.
+Tanpa server yang tersedia, aplikasi menampilkan keadaan belum terhubung;
+tidak menggantinya dengan data contoh. Password dan token gateway tidak ada di APK.
 
 ## Fitur
 

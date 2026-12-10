@@ -17,7 +17,7 @@ batas angka dan struktur respons yang dipakai aplikasi. Pemeriksa kecil ini
 bukan implementasi penuh JSON Schema. Validasi serta otorisasi server tetap
 dikerjakan backend, termasuk role/area pada setiap request.
 
-Hal yang perlu disepakati sebelum koneksi operasional:
+Catatan implementasi dan deployment:
 
 - Catatan menyebut maksimum 3 pengingat; schema `NotificationSettings.max_reminders`
   menerima sampai 20. Contoh default adalah 3. Klien mengikuti batas schema;
@@ -25,8 +25,10 @@ Hal yang perlu disepakati sebelum koneksi operasional:
 - `captured_at` dari STB saat ini memakai waktu observasi/arrival frame, karena
   firmware belum memberikan epoch eksposur tersinkron. Nomor frame dan kualitas
   pencocokan tetap dilaporkan dengan jujur; lihat README bridge.
-- Endpoint/status nyata, kredensial gateway, registry kamera/area, database dan
-  storage persisten, serta adapter GOWA masih harus disediakan tim backend.
+- Backend HTTPS tim, registry area/kamera/gateway, dan heartbeat STB sudah
+  terhubung pada 10 Desember 2026. Kredensial deployment tidak disertakan di Git.
+  Infrastruktur database/storage serta adapter GOWA dikelola tim backend;
+  pengiriman WhatsApp nyata belum diverifikasi oleh pengujian klien ini.
 - Preview awal berupa JPEG snapshot <=1 FPS, tanpa overlay kotak tersinkron.
   Mute dari Android, FCM, dan CSV tidak ditambahkan di luar kontrak.
 

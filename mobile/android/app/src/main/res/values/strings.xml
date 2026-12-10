@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">SafeGuard</string>
+    <string name="default_backend_origin" translatable="false">https://safeguard-api.43.156.234.114.sslip.io</string>
     <string name="app_subtitle">Pemantauan APD</string>
     <string name="app_purpose">Pemantauan APD dan tindak lanjut insiden</string>
     <string name="login_account_title">Masuk akun SafeGuard</string>

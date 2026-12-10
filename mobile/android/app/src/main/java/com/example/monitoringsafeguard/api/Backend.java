@@ -1,13 +1,15 @@
 package com.example.monitoringsafeguard.api;
 import android.content.Context;
 import com.example.monitoringsafeguard.BuildConfig;
+import com.example.monitoringsafeguard.R;
 import java.io.IOException;
 public final class Backend {
     private static ApiClient client;
     private static String activeOrigin;
     private Backend() {}
     public static String origin(Context c) {
-        return c.getSharedPreferences("safeguard_environment",Context.MODE_PRIVATE).getString("origin","");
+        String saved=c.getSharedPreferences("safeguard_environment",Context.MODE_PRIVATE).getString("origin","");
+        return saved.isEmpty()?c.getString(R.string.default_backend_origin):saved;
     }
     public static synchronized ApiClient client(Context c) {
         String origin=origin(c);

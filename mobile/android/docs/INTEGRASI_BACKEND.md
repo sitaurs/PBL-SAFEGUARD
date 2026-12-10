@@ -1,7 +1,8 @@
 # Integrasi kontrak 0.1.0-draft
 
-Kontrak tim sudah diterapkan pada aplikasi; server backend masih dikerjakan
-tim lain. Salinan kontrak, catatan pembahasan, bridge dan tes lengkap berada di
+Kontrak tim sudah diterapkan pada aplikasi. Backend HTTPS tim sudah dapat
+diakses dan origin-nya diisi otomatis pada versi 1.4. Salinan kontrak,
+catatan pembahasan, bridge dan tes lengkap berada di
 repositori PBL-SAFEGUARD, contracts/backend-v1/ dan bridge/.
 
 ApiClient menggunakan endpoint sesuai OpenAPI. SessionVault menyimpan sesi dan
@@ -25,9 +26,10 @@ Role dan area dari sesi server menentukan pilihan yang ditampilkan. Tidak ada
 login lokal atau data operasional contoh di aplikasi.
 
 Belum ada endpoint mute, FCM, eksporCSV atau overlay tersinkron pada kontrak awal.
-Jangan menambahkan endpoint karangan. Backend membutuhkan URL nyata, akun, registry
-kamera/gateway, storage/database persisten, dan adapterGOWA sebelum pengujian
-operasional dapat dilakukan.
+Jangan menambahkan endpoint karangan. Registry STB dan tiga kamera telah
+dihubungkan melalui device token privat; kamera berada di Area SafeGuard.
+Password login tidak ditanam pada APK. Penerima dan pengaturan GOWA diisi
+sesuai penggunaan nyata, bukan dengan nomor contoh.
 
 Sumber teknis:
 https://github.com/square/okhttp
