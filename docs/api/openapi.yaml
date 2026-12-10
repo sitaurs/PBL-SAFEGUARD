@@ -1,0 +1,4333 @@
+openapi: 3.1.0
+info:
+  title: SafeGuard Mobile + STB API
+  version: 0.1.0-draft
+  description: Proposed contract, not implemented API. Read CONTRACT-NOTES.txt for business rules, sbx lifecycle,
+    storage, GOWA retry limits and integration gaps. User requirements as supplied 2026-12-10. Existing firmware/YOLO/SGSM
+    endpoints retain their protocols. All example identities/tokens/phone numbers are fictional.
+servers:
+- url: https://{apiHost}
+  description: Published backend port URL from sbx inspect; distinct from existing YOLO port.
+  variables:
+    apiHost:
+      default: api.example.invalid
+security:
+- UserBearer: []
+tags:
+- name: Auth
+- name: Monitoring
+- name: Areas
+- name: Incidents
+- name: Handling
+- name: Evidence
+- name: Notifications
+- name: Reports
+- name: Admin
+- name: STB
+- name: Health
+paths:
+  /health/live:
+    get:
+      operationId: liveness
+      summary: Liveness without dependencies
+      tags:
+      - Health
+      description: ''
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              examples:
+                sample:
+                  value: &id047
+                    status: ok
+                    api_version: v1
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Login Android
+      tags:
+      - Auth
+      description: 15-minute access token; rotating refresh token max 30 days. Rate limit failed attempts. No public
+        registration.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                sample:
+                  value: &id001
+                    access_token: example-access-token
+                    refresh_token: example-refresh-token
+                    token_type: Bearer
+                    expires_in: 900
+                    user: &id002
+                      id: 00000000-0000-4000-8000-000000000001
+                      username: pic_lab
+                      display_name: PIC Lab
+                      role: pic
+                      active: true
+                      area_ids:
+                      - 00000000-0000-4000-8000-000000000002
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+            examples:
+              sample:
+                value: &id021
+                  username: pic_lab
+                  password: example-only-pass-123
+  /api/v1/auth/refresh:
+    post:
+      operationId: refresh
+      summary: Rotate refresh token
+      tags:
+      - Auth
+      description: Consume refresh once and issue replacement. Reuse revokes its session family; Android must serialize
+        refresh requests.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                sample:
+                  value: *id001
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Refresh'
+            examples:
+              sample:
+                value: &id022
+                  refresh_token: example-refresh-token
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: Revoke current login session
+      tags:
+      - Auth
+      description: Revoke refresh family and current session ID; subsequent access requests are rejected.
+      security:
+      - UserBearer: []
+      responses:
+        '204':
+          description: Success; no response body.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      x-allowed-roles: &id003
+      - admin
+      - pic
+      - viewer
+  /api/v1/me:
+    get:
+      operationId: currentUser
+      summary: Current account and area access
+      tags:
+      - Auth
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                sample:
+                  value: *id002
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      x-allowed-roles: *id003
+  /api/v1/dashboard:
+    get:
+      operationId: dashboard
+      summary: Dashboard for authorized areas
+      tags:
+      - Monitoring
+      description: Count distinct backend incident IDs by started_at; active counts independent of handling_status.
+        Offline status cannot prove an area is safe. Archived cameras excluded from camera totals.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+              examples:
+                sample:
+                  value: &id030
+                    date: '2026-12-10'
+                    timezone: Asia/Jakarta
+                    cameras_online: 2
+                    cameras_offline: 1
+                    cameras_unknown: 0
+                    monitoring_unavailable: 1
+                    incidents_active: 1
+                    incidents_today: 4
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: date
+        in: query
+        required: false
+        description: Defaults to today in timezone.
+        schema:
+          type: string
+          format: date
+      - name: timezone
+        in: query
+        required: false
+        description: Valid IANA timezone.
+        schema:
+          type: string
+          default: Asia/Jakarta
+      - name: area_id
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          format: uuid
+      x-allowed-roles: *id003
+  /api/v1/areas:
+    get:
+      operationId: listAreas
+      summary: List authorized areas
+      tags:
+      - Areas
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AreaPage'
+              examples:
+                sample:
+                  value: &id049
+                    data:
+                    - &id014
+                      id: 00000000-0000-4000-8000-000000000002
+                      name: Laboratorium A
+                      active: true
+                    page: &id004
+                      next_cursor: null
+                      has_more: false
+                      limit: 20
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - &id005
+        name: cursor
+        in: query
+        required: false
+        description: Opaque next_cursor from previous response; bound to same filters.
+        schema:
+          type: string
+      - &id006
+        name: limit
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      x-allowed-roles: *id003
+  /api/v1/cameras:
+    get:
+      operationId: listCameras
+      summary: List authorized cameras
+      tags:
+      - Monitoring
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraPage'
+              examples:
+                sample:
+                  value: &id012
+                    data:
+                    - &id007
+                      id: 00000000-0000-4000-8000-000000000004
+                      gateway_id: 00000000-0000-4000-8000-000000000003
+                      source_camera_id: cam-3
+                      name: Kamera Pintu Lab
+                      area_id: 00000000-0000-4000-8000-000000000002
+                      enabled: true
+                      connectivity: online
+                      monitoring: running
+                      last_seen_at: '2026-12-10T03:00:00Z'
+                      status_observed_at: '2026-12-10T03:00:00Z'
+                      is_stale: false
+                      fps: 14.8
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      - name: area_id
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          format: uuid
+      - name: connectivity
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          enum:
+          - online
+          - offline
+          - unknown
+      x-allowed-roles: *id003
+  /api/v1/cameras/{camera_id}:
+    get:
+      operationId: getCamera
+      summary: Camera detail
+      tags:
+      - Monitoring
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Camera'
+              examples:
+                sample:
+                  value: *id007
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: camera_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-allowed-roles: *id003
+  /api/v1/cameras/{camera_id}/preview:
+    get:
+      operationId: cameraPreview
+      summary: Latest authorized JPEG snapshot
+      tags:
+      - Monitoring
+      description: 'Snapshot polling, not MJPEG/WebRTC. STB uploads latest cached frame at <=1 fps; Android polls
+        at 1 s while visible. Validate area before reading cache or replying 304. Fresh <=5 s: 200 or 304; absent/stale:
+        503 PREVIEW_UNAVAILABLE/PREVIEW_STALE. No permanent public URL or token in query string.'
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Latest JPEG. No inference is triggered by this request.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+            X-Captured-At:
+              schema:
+                type: string
+                format: date-time
+                description: RFC3339; response UTC with Z. Request must include offset.
+            X-Frame-Age-Seconds:
+              schema:
+                type: number
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+        '304':
+          description: Frame unchanged and still fresh; empty body; same freshness/cache headers as 200.
+      parameters:
+      - name: camera_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-None-Match
+        in: header
+        schema:
+          type: string
+      x-allowed-roles: *id003
+  /api/v1/incidents:
+    get:
+      operationId: listIncidents
+      summary: Paginated authorized incidents
+      tags:
+      - Incidents
+      description: Stable order started_at DESC,id DESC. both means union of helmet+vest violations in one camera
+        incident, possibly on different people. Date filter uses started_at; range max 366 days.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentPage'
+              examples:
+                sample:
+                  value: &id052
+                    data:
+                    - &id008
+                      id: 00000000-0000-4000-8000-000000000005
+                      gateway_id: 00000000-0000-4000-8000-000000000003
+                      source_incident_uid: 00000000-0000-4000-8000-000000000006
+                      source_incident_id: cam-3-20261210100000-1
+                      camera_id: 00000000-0000-4000-8000-000000000004
+                      camera_name: Kamera Pintu Lab
+                      area_id: 00000000-0000-4000-8000-000000000002
+                      area_name: Laboratorium A
+                      violation_type: no_helmet
+                      detection_status: active
+                      monitoring_status: ok
+                      end_reason: null
+                      started_at: '2026-12-10T03:00:00Z'
+                      detection_updated_at: '2026-12-10T03:00:00Z'
+                      ended_at: null
+                      received_at: '2026-12-10T03:00:00Z'
+                      updated_at: '2026-12-10T03:00:00Z'
+                      source_revision: 1
+                      version: 1
+                      handling_status: new
+                      assignee_id: null
+                      evidence_status: available
+                      primary_evidence: &id018
+                        id: 00000000-0000-4000-8000-000000000008
+                        captured_at: '2026-12-10T03:00:00Z'
+                        received_at: '2026-12-10T03:00:00Z'
+                        content_type: image/jpeg
+                        size_bytes: 12543
+                        sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                        content_path: /api/v1/evidence/00000000-0000-4000-8000-000000000008/content
+                        match_quality: nearest_frame
+                        source_frame_seq: 125
+                      false_positive_report_count: 0
+                      max_violators: 1
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      - name: from
+        in: query
+        required: false
+        description: Inclusive started_at lower bound.
+        schema:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      - name: to
+        in: query
+        required: false
+        description: Exclusive started_at upper bound.
+        schema:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      - name: area_id
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          format: uuid
+      - name: camera_id
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          format: uuid
+      - name: violation_type
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          enum:
+          - no_helmet
+          - no_vest
+          - both
+      - name: detection_status
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          enum:
+          - active
+          - ended
+      - name: handling_status
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          enum:
+          - new
+          - accepted
+          - in_progress
+          - done
+      x-allowed-roles: *id003
+  /api/v1/incidents/{incident_id}:
+    get:
+      operationId: getIncident
+      summary: Incident detail with evidence metadata
+      tags:
+      - Incidents
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+              examples:
+                sample:
+                  value: *id008
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-allowed-roles: *id003
+  /api/v1/incidents/{incident_id}/handling:
+    patch:
+      operationId: changeHandling
+      summary: Advance PIC handling independently of detection
+      tags:
+      - Handling
+      description: new -> accepted -> in_progress -> done. Assigned PIC/admin only. First acceptance assigns actor
+        if assignee_id omitted; explicit assignee must be active PIC assigned to incident area. Only assignee or
+        admin may advance. expected_version is whole incident optimistic version, 409 VERSION_CONFLICT if changed.
+        Admin may reopen done -> accepted with nonempty note. Never changes detection_status, end_reason, evidence,
+        or alarm state.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+              examples:
+                sample:
+                  value: *id008
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandlingChange'
+            examples:
+              sample:
+                value: &id031
+                  status: accepted
+                  expected_version: 1
+                  note: Saya menerima insiden ini.
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: &id009
+      - admin
+      - pic
+  /api/v1/incidents/{incident_id}/notes:
+    post:
+      operationId: createNote
+      summary: Append immutable PIC note
+      tags:
+      - Handling
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+              examples:
+                sample:
+                  value: &id033
+                    id: 00000000-0000-4000-8000-000000000009
+                    incident_id: 00000000-0000-4000-8000-000000000005
+                    author_id: 00000000-0000-4000-8000-000000000001
+                    text: Pekerja sudah dihubungi.
+                    created_at: '2026-12-10T03:00:00Z'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteCreate'
+            examples:
+              sample:
+                value: &id032
+                  text: Pekerja sudah dihubungi.
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id009
+  /api/v1/incidents/{incident_id}/timeline:
+    get:
+      operationId: incidentTimeline
+      summary: Read ordered handling and detection history
+      tags:
+      - Handling
+      description: Order recorded_at ASC,id ASC; occurred_at preserves source event time. Include notes, handling,
+        false-positive reports, evidence and ingestion events. Entries immutable.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimelineEntryPage'
+              examples:
+                sample:
+                  value: &id053
+                    data:
+                    - &id036
+                      id: 00000000-0000-4000-8000-000000000007
+                      incident_id: 00000000-0000-4000-8000-000000000005
+                      occurred_at: '2026-12-10T03:00:00Z'
+                      recorded_at: '2026-12-10T03:00:00Z'
+                      actor_type: gateway
+                      actor_id: 00000000-0000-4000-8000-000000000003
+                      action: incident.confirmed
+                      detail:
+                        source_revision: 1
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - *id005
+      - *id006
+      x-allowed-roles: *id003
+  /api/v1/incidents/{incident_id}/false-positive-reports:
+    post:
+      operationId: reportFalsePositive
+      summary: Report suspected false detection without removing evidence
+      tags:
+      - Handling
+      description: Append report and timeline entry. Does not delete, relabel original detections, end detection,
+        or silently suppress WhatsApp. Human review is a later feature.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FalsePositiveReport'
+              examples:
+                sample:
+                  value: &id035
+                    id: 00000000-0000-4000-8000-000000000010
+                    incident_id: 00000000-0000-4000-8000-000000000005
+                    reported_by: 00000000-0000-4000-8000-000000000001
+                    reason: Helm terlihat terpasang tetapi sebagian tertutup rak.
+                    created_at: '2026-12-10T03:00:00Z'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FalsePositiveCreate'
+            examples:
+              sample:
+                value: &id034
+                  reason: Helm terlihat terpasang tetapi sebagian tertutup rak.
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id009
+  /api/v1/evidence/{evidence_id}/content:
+    get:
+      operationId: evidenceContent
+      summary: Authorized immutable original JPEG
+      tags:
+      - Evidence
+      description: Authorize through owning incident area on every request. Relative content_path in metadata; attach
+        UserBearer in Android OkHttp/Glide. Binary JPEG, never base64 JSON. No public bucket or gateway credentials.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Original validated bytes; SHA-256 matches metadata.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: evidence_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-allowed-roles: *id003
+  /api/v1/incidents/{incident_id}/notifications:
+    get:
+      operationId: incidentNotifications
+      summary: Area-scoped delivery log with masked destinations
+      tags:
+      - Notifications
+      description: accepted means provider accepted the send, not delivered/read. unknown means send outcome ambiguous;
+        no blind retry. Provider credentials and raw errors are never returned.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+              examples:
+                sample:
+                  value: &id054
+                    data:
+                    - &id039
+                      id: 00000000-0000-4000-8000-000000000012
+                      incident_id: 00000000-0000-4000-8000-000000000005
+                      recipient_id: 00000000-0000-4000-8000-000000000011
+                      target_masked: group:...000000
+                      kind: initial
+                      reminder_index: 0
+                      status: accepted
+                      attempts: 1
+                      provider_message_id: example-provider-message-id
+                      last_error_code: null
+                      next_attempt_at: null
+                      created_at: '2026-12-10T03:00:00Z'
+                      updated_at: '2026-12-10T03:00:00Z'
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: incident_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - *id005
+      - *id006
+      x-allowed-roles: *id003
+  /api/v1/reports/incidents:
+    get:
+      operationId: incidentReport
+      summary: Count distinct incidents by start date, area, type
+      tags:
+      - Reports
+      description: '[from,to), max 366 days. Bins by started_at in timezone. both counted once in its own category.
+        No frame counts or inferred compliance percentage.'
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              examples:
+                sample:
+                  value: &id041
+                    from: '2026-12-09T17:00:00Z'
+                    to: '2026-12-10T17:00:00Z'
+                    timezone: Asia/Jakarta
+                    total_incidents: 4
+                    rows:
+                    - &id040
+                      date: '2026-12-10'
+                      area_id: 00000000-0000-4000-8000-000000000002
+                      area_name: Laboratorium A
+                      violation_type: no_helmet
+                      incidents: 4
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: from
+        in: query
+        required: true
+        description: ''
+        schema:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      - name: to
+        in: query
+        required: true
+        description: ''
+        schema:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      - name: timezone
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          default: Asia/Jakarta
+      - name: area_id
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          format: uuid
+      - name: violation_type
+        in: query
+        required: false
+        description: ''
+        schema:
+          type: string
+          enum:
+          - no_helmet
+          - no_vest
+          - both
+      x-allowed-roles: *id003
+  /api/v1/admin/users:
+    get:
+      operationId: adminListUser
+      summary: Admin list users
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+              examples:
+                sample:
+                  value: &id048
+                    data:
+                    - *id002
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      x-allowed-roles: &id010
+      - admin
+    post:
+      operationId: adminCreateUser
+      summary: Admin create user
+      tags:
+      - Admin
+      description: Uniqueness conflicts return 409. No generated production credentials.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                sample:
+                  value: *id002
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+            examples:
+              sample:
+                value: &id019
+                  username: pic_lab
+                  display_name: PIC Lab
+                  password: example-only-pass-123
+                  role: pic
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/users/{user_id}:
+    patch:
+      operationId: adminUpdateUser
+      summary: Admin update user
+      tags:
+      - Admin
+      description: Archive/deactivate preserves history. Changing camera area affects future incidents only; existing
+        incident retains original area snapshot. Do not disable/demote last active admin.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                sample:
+                  value: *id002
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+            examples:
+              sample:
+                value: &id020
+                  display_name: PIC Lab A
+                  active: true
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/gateways:
+    get:
+      operationId: adminListGateway
+      summary: Admin list gateways
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayPage'
+              examples:
+                sample:
+                  value: &id051
+                    data:
+                    - &id011
+                      id: 00000000-0000-4000-8000-000000000003
+                      name: STB Lab
+                      active: true
+                      last_seen_at: '2026-12-10T03:00:00Z'
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      x-allowed-roles: *id010
+    post:
+      operationId: adminCreateGateway
+      summary: Admin create gateway
+      tags:
+      - Admin
+      description: Gateway tokens shown once; store token hashes and allow independent revocation. Credential response
+        replay is encrypted and limited to 10 minutes; same key later returns 409 CREDENTIAL_REPLAY_EXPIRED, never
+        creates a second gateway.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayCredential'
+              examples:
+                sample:
+                  value: &id013
+                    gateway: *id011
+                    device_token: example-one-time-device-token
+                    description: Token ditampilkan sekali; simpan aman di STB.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayCreate'
+            examples:
+              sample:
+                value: &id026
+                  name: STB Lab
+      x-idempotency: Actor + method + path + key; store credential replay encrypted for 10 minutes only, preserve
+        consumed-key tombstone at least 7 days; expired replay returns 409 CREDENTIAL_REPLAY_EXPIRED. Never repeat
+        provisioning/rotation on same key.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/gateways/{gateway_id}:
+    patch:
+      operationId: adminUpdateGateway
+      summary: Admin update gateway
+      tags:
+      - Admin
+      description: Archive/deactivate preserves history. Changing camera area affects future incidents only; existing
+        incident retains original area snapshot. Do not disable/demote last active admin.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gateway'
+              examples:
+                sample:
+                  value: *id011
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayPatch'
+            examples:
+              sample:
+                value: &id027
+                  name: STB Lab A
+                  active: true
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: gateway_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/cameras:
+    get:
+      operationId: adminListCamera
+      summary: Admin list cameras
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraPage'
+              examples:
+                sample:
+                  value: *id012
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      x-allowed-roles: *id010
+    post:
+      operationId: adminCreateCamera
+      summary: Admin create camera
+      tags:
+      - Admin
+      description: Uniqueness conflicts return 409. No generated production credentials.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Camera'
+              examples:
+                sample:
+                  value: *id007
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraCreate'
+            examples:
+              sample:
+                value: &id028
+                  gateway_id: 00000000-0000-4000-8000-000000000003
+                  source_camera_id: cam-3
+                  name: Kamera Pintu Lab
+                  area_id: 00000000-0000-4000-8000-000000000002
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/cameras/{camera_id}:
+    patch:
+      operationId: adminUpdateCamera
+      summary: Admin update camera
+      tags:
+      - Admin
+      description: Archive/deactivate preserves history. Changing camera area affects future incidents only; existing
+        incident retains original area snapshot. Do not disable/demote last active admin.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Camera'
+              examples:
+                sample:
+                  value: *id007
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraPatch'
+            examples:
+              sample:
+                value: &id029
+                  name: Kamera Pintu Lab A
+                  enabled: true
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: camera_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/gateways/{gateway_id}/rotate-token:
+    post:
+      operationId: rotateGatewayToken
+      summary: Rotate gateway credential
+      tags:
+      - Admin
+      description: Old credential revoked immediately. Outbox remains keyed to stable gateway UUID. Retry with same
+        idempotency key returns same credential response for 10 minutes; then 409 CREDENTIAL_REPLAY_EXPIRED. Never
+        include token in logs.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayCredential'
+              examples:
+                sample:
+                  value: *id013
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      x-idempotency: Actor + method + path + key; store credential replay encrypted for 10 minutes only, preserve
+        consumed-key tombstone at least 7 days; expired replay returns 409 CREDENTIAL_REPLAY_EXPIRED. Never repeat
+        provisioning/rotation on same key.
+      parameters:
+      - name: gateway_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/areas:
+    post:
+      operationId: adminCreateArea
+      summary: Admin create area
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Area'
+              examples:
+                sample:
+                  value: *id014
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AreaCreate'
+            examples:
+              sample:
+                value: &id023
+                  name: Laboratorium A
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/areas/{area_id}:
+    patch:
+      operationId: adminUpdateArea
+      summary: Admin update/archive area
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Area'
+              examples:
+                sample:
+                  value: *id014
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AreaPatch'
+            examples:
+              sample:
+                value: &id024
+                  name: Laboratorium A
+                  active: true
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/assignments:
+    get:
+      operationId: adminAssignments
+      summary: Admin list area assignments
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentPage'
+              examples:
+                sample:
+                  value: &id050
+                    data:
+                    - &id015
+                      id: 00000000-0000-4000-8000-000000000013
+                      user_id: 00000000-0000-4000-8000-000000000001
+                      area_id: 00000000-0000-4000-8000-000000000002
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - *id005
+      - *id006
+      x-allowed-roles: *id010
+    post:
+      operationId: adminAssignArea
+      summary: Assign PIC/viewer to area
+      tags:
+      - Admin
+      description: Unique user_id+area_id; duplicate assignment with different key returns 409. Authorization changes
+        apply on next request.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assignment'
+              examples:
+                sample:
+                  value: *id015
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentCreate'
+            examples:
+              sample:
+                value: &id025
+                  user_id: 00000000-0000-4000-8000-000000000001
+                  area_id: 00000000-0000-4000-8000-000000000002
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/assignments/{assignment_id}:
+    delete:
+      operationId: adminUnassignArea
+      summary: Remove area access; preserve incident audit
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '204':
+          description: Success; no response body.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: assignment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/areas/{area_id}/recipients:
+    get:
+      operationId: listRecipients
+      summary: Admin list full WhatsApp destinations
+      tags:
+      - Admin
+      description: ''
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipientPage'
+              examples:
+                sample:
+                  value: &id055
+                    data:
+                    - &id016
+                      id: 00000000-0000-4000-8000-000000000011
+                      area_id: 00000000-0000-4000-8000-000000000002
+                      kind: group
+                      label: PIC Lab A
+                      target: 120363000000000000@g.us
+                      active: true
+                    page: *id004
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - *id005
+      - *id006
+      x-allowed-roles: *id010
+    post:
+      operationId: createRecipient
+      summary: Configure phone or group recipient
+      tags:
+      - Admin
+      description: phone target normalized to E.164 (+62...); group target is actual GOWA group JID ending @g.us.
+        Unique active area+kind+normalized target. Labels must not contain secrets.
+      security:
+      - UserBearer: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+              examples:
+                sample:
+                  value: *id016
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipientCreate'
+            examples:
+              sample:
+                value: &id037
+                  kind: group
+                  label: PIC Lab A
+                  target: 120363000000000000@g.us
+                  active: true
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/areas/{area_id}/recipients/{recipient_id}:
+    patch:
+      operationId: updateRecipient
+      summary: Admin edit/deactivate recipient
+      tags:
+      - Admin
+      description: Already queued jobs preserve recipient snapshot; deactivated or changed destination cancels unsent
+        jobs to old destination. Future jobs use new setting.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+              examples:
+                sample:
+                  value: *id016
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecipientPatch'
+            examples:
+              sample:
+                value: &id038
+                  label: PIC Lab A
+                  active: false
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: recipient_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /api/v1/admin/areas/{area_id}/notification-settings:
+    get:
+      operationId: getNotificationSettings
+      summary: Admin get WhatsApp policy
+      tags:
+      - Admin
+      description: Reminders only while detection active, monitoring ok, recent gateway state, handling not done.
+        Initial message requires evidence and confirmed incident within max_initial_age_seconds. Expired backlog
+        is stored without sending historical alerts. Both evidence_wait_seconds and max_initial_age_seconds bound
+        initial send; effective deadline is earlier.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+              examples:
+                sample:
+                  value: &id017
+                    enabled: true
+                    reminders_enabled: false
+                    reminder_interval_seconds: 300
+                    max_reminders: 3
+                    max_initial_age_seconds: 300
+                    evidence_wait_seconds: 60
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      x-allowed-roles: *id010
+    put:
+      operationId: putNotificationSettings
+      summary: Admin put WhatsApp policy
+      tags:
+      - Admin
+      description: Reminders only while detection active, monitoring ok, recent gateway state, handling not done.
+        Initial message requires evidence and confirmed incident within max_initial_age_seconds. Expired backlog
+        is stored without sending historical alerts. Both evidence_wait_seconds and max_initial_age_seconds bound
+        initial send; effective deadline is earlier.
+      security:
+      - UserBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+              examples:
+                sample:
+                  value: *id017
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationSettings'
+            examples:
+              sample:
+                value: *id017
+      x-idempotency: Actor + HTTP method + normalized path + key; JSON canonical payload hash. Replay same status/body;
+        conflict on changed payload. Retain user keys 7 days.
+      parameters:
+      - name: area_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      x-allowed-roles: *id010
+  /edge/v1/heartbeat:
+    post:
+      operationId: gatewayHeartbeat
+      summary: Gateway and camera status snapshot
+      tags:
+      - STB
+      description: Gateway identity from token, not body. Persist increasing status_revision across reconnect/reboot.
+        Same request_id/body replays ACK, different body 409. Lower revision accepted with applied=false. Unknown/unowned
+        camera rejects whole snapshot 409 UNKNOWN_CAMERA. 10 s heartbeat; backend expires camera freshness after
+        30 s based on source observations plus receive time, never receipt alone. Do not replay old heartbeats after
+        outage; send current state.
+      security:
+      - GatewayBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatAck'
+              examples:
+                sample:
+                  value: &id044
+                    accepted: true
+                    applied: true
+                    server_time: '2026-12-10T03:00:00Z'
+                    next_heartbeat_seconds: 10
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Heartbeat'
+            examples:
+              sample:
+                value: &id043
+                  request_id: 00000000-0000-4000-8000-000000000014
+                  status_revision: 125
+                  sent_at: '2026-12-10T03:00:00Z'
+                  cameras:
+                  - &id042
+                    source_camera_id: cam-3
+                    connectivity: online
+                    monitoring: running
+                    observed_at: '2026-12-10T03:00:00Z'
+                    last_frame_at: '2026-12-10T03:00:00Z'
+                    fps: 14.8
+  /edge/v1/incidents:
+    post:
+      operationId: upsertGatewayIncident
+      summary: Upsert confirmed incident full snapshot
+      tags:
+      - STB
+      description: Durable transactional dedup event_id per gateway and unique gateway+source_incident_uid. First
+        snapshot can be ended after offline backlog. Return ACK only after incident+immutable ingest event+notification
+        outbox commit. Exact duplicate -> 200 duplicate=true. New event with older source_revision -> applied=false,
+        no regression. Same revision with different semantic snapshot -> 409 REVISION_CONFLICT. Full snapshots allow
+        skipped revisions. A closed incident cannot become active; a new physical incident needs a new source_incident_uid.
+        Validate ended_at/end_reason iff ended; started<=occurred, ended>=confirmed; reject future clock skew >5
+        minutes. No handling fields accepted. Gateway/camera mapping determines area.
+      security:
+      - GatewayBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestAck'
+              examples:
+                sample:
+                  value: &id046
+                    event_id: 00000000-0000-4000-8000-000000000007
+                    incident_id: 00000000-0000-4000-8000-000000000005
+                    duplicate: false
+                    applied: true
+                    current_source_revision: 1
+                    received_at: '2026-12-10T03:00:00Z'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentSnapshot'
+            examples:
+              sample:
+                value: &id045
+                  event_id: 00000000-0000-4000-8000-000000000007
+                  source_incident_uid: 00000000-0000-4000-8000-000000000006
+                  source_incident_id: cam-3-20261210100000-1
+                  source_revision: 1
+                  source_camera_id: cam-3
+                  confirmed_at: '2026-12-10T03:00:00Z'
+                  occurred_at: '2026-12-10T03:00:00Z'
+                  detection_status: active
+                  monitoring_status: ok
+                  ended_at: null
+                  end_reason: null
+                  kinds:
+                  - helmet
+                  max_violators: 1
+                  evidence_expectation: pending
+  /edge/v1/incidents/{source_incident_uid}/evidence:
+    post:
+      operationId: uploadIncidentEvidence
+      summary: Upload original immutable incident JPEG
+      tags:
+      - STB
+      description: Incident must already exist for authenticated gateway; otherwise 409 INCIDENT_NOT_INGESTED, retry
+        after incident ACK. Multipart file image/jpeg <=5 MiB, decoded <=20 megapixels. Verify bytes, digest, ownership
+        and timestamps. Unique gateway+evidence_id; same metadata+hash returns original 200, changed content/metadata
+        409. Atomic first evidence becomes primary; later files append only. Commit metadata only after durable
+        storage succeeds; no dangling success. Outbox initial alert wakes only after evidence available. Keep upload
+        locally until ACK.
+      security:
+      - GatewayBearer: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+              examples:
+                sample:
+                  value: *id018
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EvidenceUpload'
+            encoding:
+              file:
+                contentType: image/jpeg
+      parameters:
+      - name: source_incident_uid
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /edge/v1/cameras/{source_camera_id}/preview:
+    put:
+      operationId: uploadPreview
+      summary: Replace latest transient JPEG cache
+      tags:
+      - STB
+      description: Owned registered camera only; image/jpeg <=1 MiB, decoded <=2 megapixels. <=1 upload/s/camera.
+        Ignore older captured_at, do not retry old preview. Latest frame cache expires after 5 s. Captured time
+        offset required, future skew <=5 s; no incident or notification generated.
+      security:
+      - GatewayBearer: []
+      responses:
+        '204':
+          description: Success; no response body.
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          $ref: '#/components/responses/403'
+        '404':
+          $ref: '#/components/responses/404'
+        '409':
+          $ref: '#/components/responses/409'
+        '413':
+          $ref: '#/components/responses/413'
+        '415':
+          $ref: '#/components/responses/415'
+        '422':
+          $ref: '#/components/responses/422'
+        '429':
+          $ref: '#/components/responses/429'
+        '500':
+          $ref: '#/components/responses/500'
+        '503':
+          $ref: '#/components/responses/503'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PreviewUpload'
+            encoding:
+              file:
+                contentType: image/jpeg
+      parameters:
+      - name: source_camera_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,24}$
+components:
+  securitySchemes:
+    UserBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: User login token. Validate issuer, audience, expiry and active session/user. Check current role+area
+        on every resource access.
+    GatewayBearer:
+      type: http
+      scheme: bearer
+      description: Opaque per-STB device token; only edge routes and owned cameras/incidents. Never accepts user
+        JWT or YOLO/admin token.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: New UUID for each intended user/admin mutation; reuse unchanged key+body on retry. See 7-day
+        replay and special credential 10-minute replay rule.
+  responses:
+    '400':
+      description: BAD_REQUEST; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: BAD_REQUEST
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '401':
+      description: UNAUTHENTICATED; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '403':
+      description: FORBIDDEN; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: FORBIDDEN
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '404':
+      description: NOT_FOUND; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: NOT_FOUND
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '409':
+      description: CONFLICT; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: CONFLICT
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '413':
+      description: PAYLOAD_TOO_LARGE; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: PAYLOAD_TOO_LARGE
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '415':
+      description: UNSUPPORTED_MEDIA_TYPE; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: UNSUPPORTED_MEDIA_TYPE
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '422':
+      description: VALIDATION_ERROR; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '429':
+      description: RATE_LIMITED; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: RATE_LIMITED
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Seconds before retry, if known.
+    '500':
+      description: INTERNAL_ERROR; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+    '503':
+      description: DEPENDENCY_UNAVAILABLE; see CONTRACT-NOTES.txt for detailed codes.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: DEPENDENCY_UNAVAILABLE
+              message: Permintaan belum dapat diproses.
+              request_id: 00000000-0000-4000-8000-000000000014
+              details: []
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Seconds before retry, if known.
+  schemas:
+    PageInfo:
+      type: object
+      properties:
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        has_more:
+          type: boolean
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+      required:
+      - next_cursor
+      - has_more
+      - limit
+      additionalProperties: false
+      example: *id004
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+              format: uuid
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+                required:
+                - field
+                - message
+                additionalProperties: false
+          required:
+          - code
+          - message
+          - request_id
+          - details
+          additionalProperties: false
+      required:
+      - error
+      additionalProperties: false
+      example:
+        error:
+          code: INVALID_TRANSITION
+          message: Status baru harus diterima sebelum ditangani.
+          request_id: 00000000-0000-4000-8000-000000000014
+          details: []
+    Role:
+      type: string
+      enum:
+      - admin
+      - pic
+      - viewer
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        active:
+          type: boolean
+        area_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - id
+      - username
+      - display_name
+      - role
+      - active
+      - area_ids
+      additionalProperties: false
+      example: *id002
+    UserCreate:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 64
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+        role:
+          $ref: '#/components/schemas/Role'
+      required:
+      - username
+      - display_name
+      - password
+      - role
+      additionalProperties: false
+      example: *id019
+    UserPatch:
+      type: object
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        role:
+          $ref: '#/components/schemas/Role'
+        active:
+          type: boolean
+      required: []
+      additionalProperties: false
+      minProperties: 1
+      example: *id020
+    Login:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - username
+      - password
+      additionalProperties: false
+      example: *id021
+    Refresh:
+      type: object
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+          writeOnly: true
+      required:
+      - refresh_token
+      additionalProperties: false
+      example: *id022
+    Session:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          enum:
+          - Bearer
+        expires_in:
+          type: integer
+          minimum: 1
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - access_token
+      - refresh_token
+      - token_type
+      - expires_in
+      - user
+      additionalProperties: false
+      example: *id001
+    Area:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        active:
+          type: boolean
+      required:
+      - id
+      - name
+      - active
+      additionalProperties: false
+      example: *id014
+    AreaCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+      required:
+      - name
+      additionalProperties: false
+      example: *id023
+    AreaPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        active:
+          type: boolean
+      required: []
+      additionalProperties: false
+      minProperties: 1
+      example: *id024
+    Assignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        area_id:
+          type: string
+          format: uuid
+      required:
+      - id
+      - user_id
+      - area_id
+      additionalProperties: false
+      example: *id015
+    AssignmentCreate:
+      type: object
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        area_id:
+          type: string
+          format: uuid
+      required:
+      - user_id
+      - area_id
+      additionalProperties: false
+      example: *id025
+    Gateway:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        active:
+          type: boolean
+        last_seen_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+      required:
+      - id
+      - name
+      - active
+      - last_seen_at
+      additionalProperties: false
+      example: *id011
+    GatewayCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+      required:
+      - name
+      additionalProperties: false
+      example: *id026
+    GatewayCredential:
+      type: object
+      properties:
+        gateway:
+          $ref: '#/components/schemas/Gateway'
+        device_token:
+          type: string
+        description:
+          type: string
+      required:
+      - gateway
+      - device_token
+      - description
+      additionalProperties: false
+      example: *id013
+    GatewayPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        active:
+          type: boolean
+      required: []
+      additionalProperties: false
+      minProperties: 1
+      example: *id027
+    Camera:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        gateway_id:
+          type: string
+          format: uuid
+        source_camera_id:
+          type: string
+        name:
+          type: string
+        area_id:
+          type: string
+          format: uuid
+        enabled:
+          type: boolean
+        connectivity:
+          type: string
+          enum:
+          - online
+          - offline
+          - unknown
+        monitoring:
+          type: string
+          enum:
+          - running
+          - paused
+          - unavailable
+          - unknown
+        last_seen_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        status_observed_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        is_stale:
+          type: boolean
+        fps:
+          anyOf:
+          - type: number
+            minimum: 0
+          - type: 'null'
+      required:
+      - id
+      - gateway_id
+      - source_camera_id
+      - name
+      - area_id
+      - enabled
+      - connectivity
+      - monitoring
+      - last_seen_at
+      - status_observed_at
+      - is_stale
+      - fps
+      additionalProperties: false
+      example: *id007
+    CameraCreate:
+      type: object
+      properties:
+        gateway_id:
+          type: string
+          format: uuid
+        source_camera_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,24}$
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        area_id:
+          type: string
+          format: uuid
+      required:
+      - gateway_id
+      - source_camera_id
+      - name
+      - area_id
+      additionalProperties: false
+      example: *id028
+    CameraPatch:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        area_id:
+          type: string
+          format: uuid
+        enabled:
+          type: boolean
+      required: []
+      additionalProperties: false
+      minProperties: 1
+      example: *id029
+    Dashboard:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        timezone:
+          type: string
+        cameras_online:
+          type: integer
+          minimum: 0
+        cameras_offline:
+          type: integer
+          minimum: 0
+        cameras_unknown:
+          type: integer
+          minimum: 0
+        monitoring_unavailable:
+          type: integer
+          minimum: 0
+        incidents_active:
+          type: integer
+          minimum: 0
+        incidents_today:
+          type: integer
+          minimum: 0
+      required:
+      - date
+      - timezone
+      - cameras_online
+      - cameras_offline
+      - cameras_unknown
+      - monitoring_unavailable
+      - incidents_active
+      - incidents_today
+      additionalProperties: false
+      example: *id030
+    Evidence:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        captured_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        received_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        content_type:
+          type: string
+          enum:
+          - image/jpeg
+        size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        content_path:
+          type: string
+        match_quality:
+          type: string
+          enum:
+          - exact_frame
+          - nearest_frame
+        source_frame_seq:
+          anyOf:
+          - type: integer
+            minimum: 0
+            maximum: 4294967295
+          - type: 'null'
+      required:
+      - id
+      - captured_at
+      - received_at
+      - content_type
+      - size_bytes
+      - sha256
+      - content_path
+      - match_quality
+      - source_frame_seq
+      additionalProperties: false
+      example: *id018
+    Incident:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        gateway_id:
+          type: string
+          format: uuid
+        source_incident_uid:
+          type: string
+          format: uuid
+        source_incident_id:
+          type: string
+        camera_id:
+          type: string
+          format: uuid
+        camera_name:
+          type: string
+        area_id:
+          type: string
+          format: uuid
+        area_name:
+          type: string
+        violation_type:
+          type: string
+          enum:
+          - no_helmet
+          - no_vest
+          - both
+        detection_status:
+          type: string
+          enum:
+          - active
+          - ended
+        monitoring_status:
+          type: string
+          enum:
+          - ok
+          - lost
+        end_reason:
+          anyOf:
+          - type: string
+            enum:
+            - recovered
+            - person_left
+            - monitoring_lost_timeout
+            - unknown
+          - type: 'null'
+        started_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        detection_updated_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        ended_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        received_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        updated_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        source_revision:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          minimum: 1
+        handling_status:
+          type: string
+          enum:
+          - new
+          - accepted
+          - in_progress
+          - done
+        assignee_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        evidence_status:
+          type: string
+          enum:
+          - awaiting
+          - available
+          - unavailable
+        primary_evidence:
+          anyOf:
+          - $ref: '#/components/schemas/Evidence'
+          - type: 'null'
+        false_positive_report_count:
+          type: integer
+          minimum: 0
+        max_violators:
+          type: integer
+          minimum: 1
+      required:
+      - id
+      - gateway_id
+      - source_incident_uid
+      - source_incident_id
+      - camera_id
+      - camera_name
+      - area_id
+      - area_name
+      - violation_type
+      - detection_status
+      - monitoring_status
+      - end_reason
+      - started_at
+      - detection_updated_at
+      - ended_at
+      - received_at
+      - updated_at
+      - source_revision
+      - version
+      - handling_status
+      - assignee_id
+      - evidence_status
+      - primary_evidence
+      - false_positive_report_count
+      - max_violators
+      additionalProperties: false
+      example: *id008
+      allOf:
+      - if:
+          properties:
+            detection_status:
+              const: active
+          required:
+          - detection_status
+        then:
+          properties:
+            ended_at:
+              type: 'null'
+            end_reason:
+              type: 'null'
+        else:
+          properties:
+            ended_at:
+              type: string
+              format: date-time
+              description: RFC3339; response UTC with Z. Request must include offset.
+            end_reason:
+              type: string
+              enum:
+              - recovered
+              - person_left
+              - monitoring_lost_timeout
+              - unknown
+    HandlingChange:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - accepted
+          - in_progress
+          - done
+        expected_version:
+          type: integer
+          minimum: 1
+        assignee_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+      - status
+      - expected_version
+      additionalProperties: false
+      example: *id031
+    NoteCreate:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+      - text
+      additionalProperties: false
+      example: *id032
+    Note:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        incident_id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      required:
+      - id
+      - incident_id
+      - author_id
+      - text
+      - created_at
+      additionalProperties: false
+      example: *id033
+    FalsePositiveCreate:
+      type: object
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 2000
+      required:
+      - reason
+      additionalProperties: false
+      example: *id034
+    FalsePositiveReport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        incident_id:
+          type: string
+          format: uuid
+        reported_by:
+          type: string
+          format: uuid
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      required:
+      - id
+      - incident_id
+      - reported_by
+      - reason
+      - created_at
+      additionalProperties: false
+      example: *id035
+    TimelineEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        incident_id:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        recorded_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        actor_type:
+          type: string
+          enum:
+          - user
+          - gateway
+          - system
+        actor_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        action:
+          type: string
+        detail:
+          type: object
+          additionalProperties: true
+      required:
+      - id
+      - incident_id
+      - occurred_at
+      - recorded_at
+      - actor_type
+      - actor_id
+      - action
+      - detail
+      additionalProperties: false
+      example: *id036
+    Recipient:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        area_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - phone
+          - group
+        label:
+          type: string
+        target:
+          type: string
+        active:
+          type: boolean
+      required:
+      - id
+      - area_id
+      - kind
+      - label
+      - target
+      - active
+      additionalProperties: false
+      example: *id016
+    RecipientCreate:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - phone
+          - group
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        target:
+          type: string
+          minLength: 5
+          maxLength: 100
+        active:
+          type: boolean
+      required:
+      - kind
+      - label
+      - target
+      additionalProperties: false
+      example: *id037
+    RecipientPatch:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        target:
+          type: string
+          minLength: 5
+          maxLength: 100
+        active:
+          type: boolean
+      required: []
+      additionalProperties: false
+      minProperties: 1
+      example: *id038
+    NotificationSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        reminders_enabled:
+          type: boolean
+        reminder_interval_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+        max_reminders:
+          type: integer
+          minimum: 0
+          maximum: 20
+        max_initial_age_seconds:
+          type: integer
+          minimum: 60
+          maximum: 3600
+        evidence_wait_seconds:
+          type: integer
+          minimum: 10
+          maximum: 3600
+      required:
+      - enabled
+      - reminders_enabled
+      - reminder_interval_seconds
+      - max_reminders
+      - max_initial_age_seconds
+      - evidence_wait_seconds
+      additionalProperties: false
+      example: *id017
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        incident_id:
+          type: string
+          format: uuid
+        recipient_id:
+          type: string
+          format: uuid
+        target_masked:
+          type: string
+        kind:
+          type: string
+          enum:
+          - initial
+          - reminder
+        reminder_index:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum:
+          - queued
+          - sending
+          - accepted
+          - retrying
+          - failed
+          - unknown
+          - skipped
+        attempts:
+          type: integer
+          minimum: 0
+        provider_message_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+        last_error_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+        next_attempt_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        updated_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      required:
+      - id
+      - incident_id
+      - recipient_id
+      - target_masked
+      - kind
+      - reminder_index
+      - status
+      - attempts
+      - provider_message_id
+      - last_error_code
+      - next_attempt_at
+      - created_at
+      - updated_at
+      additionalProperties: false
+      example: *id039
+    ReportRow:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        area_id:
+          type: string
+          format: uuid
+        area_name:
+          type: string
+        violation_type:
+          type: string
+          enum:
+          - no_helmet
+          - no_vest
+          - both
+        incidents:
+          type: integer
+          minimum: 0
+      required:
+      - date
+      - area_id
+      - area_name
+      - violation_type
+      - incidents
+      additionalProperties: false
+      example: *id040
+    Report:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        to:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        timezone:
+          type: string
+        total_incidents:
+          type: integer
+          minimum: 0
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportRow'
+      required:
+      - from
+      - to
+      - timezone
+      - total_incidents
+      - rows
+      additionalProperties: false
+      example: *id041
+    CameraHeartbeat:
+      type: object
+      properties:
+        source_camera_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,24}$
+        connectivity:
+          type: string
+          enum:
+          - online
+          - offline
+          - unknown
+        monitoring:
+          type: string
+          enum:
+          - running
+          - paused
+          - unavailable
+          - unknown
+        observed_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        last_frame_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        fps:
+          anyOf:
+          - type: number
+            minimum: 0
+          - type: 'null'
+      required:
+      - source_camera_id
+      - connectivity
+      - monitoring
+      - observed_at
+      - last_frame_at
+      - fps
+      additionalProperties: false
+      example: *id042
+    Heartbeat:
+      type: object
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        status_revision:
+          type: integer
+          minimum: 1
+        sent_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        cameras:
+          type: array
+          items:
+            $ref: '#/components/schemas/CameraHeartbeat'
+          minItems: 0
+          maxItems: 100
+      required:
+      - request_id
+      - status_revision
+      - sent_at
+      - cameras
+      additionalProperties: false
+      example: *id043
+    HeartbeatAck:
+      type: object
+      properties:
+        accepted:
+          type: boolean
+        applied:
+          type: boolean
+        server_time:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        next_heartbeat_seconds:
+          type: integer
+      required:
+      - accepted
+      - applied
+      - server_time
+      - next_heartbeat_seconds
+      additionalProperties: false
+      example: *id044
+    IncidentSnapshot:
+      type: object
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        source_incident_uid:
+          type: string
+          format: uuid
+        source_incident_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        source_revision:
+          type: integer
+          minimum: 1
+        source_camera_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,24}$
+        confirmed_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        occurred_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        detection_status:
+          type: string
+          enum:
+          - active
+          - ended
+        monitoring_status:
+          type: string
+          enum:
+          - ok
+          - lost
+        ended_at:
+          anyOf:
+          - type: string
+            format: date-time
+            description: RFC3339; response UTC with Z. Request must include offset.
+          - type: 'null'
+        end_reason:
+          anyOf:
+          - type: string
+            enum:
+            - recovered
+            - person_left
+            - monitoring_lost_timeout
+            - unknown
+          - type: 'null'
+        kinds:
+          type: array
+          items:
+            type: string
+            enum:
+            - helmet
+            - vest
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+        max_violators:
+          type: integer
+          minimum: 1
+        evidence_expectation:
+          type: string
+          enum:
+          - pending
+          - unavailable
+      required:
+      - event_id
+      - source_incident_uid
+      - source_incident_id
+      - source_revision
+      - source_camera_id
+      - confirmed_at
+      - occurred_at
+      - detection_status
+      - monitoring_status
+      - ended_at
+      - end_reason
+      - kinds
+      - max_violators
+      - evidence_expectation
+      additionalProperties: false
+      example: *id045
+      allOf:
+      - if:
+          properties:
+            detection_status:
+              const: active
+          required:
+          - detection_status
+        then:
+          properties:
+            ended_at:
+              type: 'null'
+            end_reason:
+              type: 'null'
+        else:
+          properties:
+            ended_at:
+              type: string
+              format: date-time
+              description: RFC3339; response UTC with Z. Request must include offset.
+            end_reason:
+              type: string
+              enum:
+              - recovered
+              - person_left
+              - monitoring_lost_timeout
+              - unknown
+    IngestAck:
+      type: object
+      properties:
+        event_id:
+          type: string
+          format: uuid
+        incident_id:
+          type: string
+          format: uuid
+        duplicate:
+          type: boolean
+        applied:
+          type: boolean
+        current_source_revision:
+          type: integer
+          minimum: 1
+        received_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+      required:
+      - event_id
+      - incident_id
+      - duplicate
+      - applied
+      - current_source_revision
+      - received_at
+      additionalProperties: false
+      example: *id046
+    EvidenceUpload:
+      type: object
+      properties:
+        evidence_id:
+          type: string
+          format: uuid
+        captured_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        match_quality:
+          type: string
+          enum:
+          - exact_frame
+          - nearest_frame
+        source_frame_seq:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        file:
+          type: string
+          format: binary
+      required:
+      - evidence_id
+      - captured_at
+      - sha256
+      - match_quality
+      - file
+      additionalProperties: false
+    PreviewUpload:
+      type: object
+      properties:
+        captured_at:
+          type: string
+          format: date-time
+          description: RFC3339; response UTC with Z. Request must include offset.
+        source_frame_seq:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        file:
+          type: string
+          format: binary
+      required:
+      - captured_at
+      - file
+      additionalProperties: false
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - ok
+        api_version:
+          type: string
+      required:
+      - status
+      - api_version
+      additionalProperties: false
+      example: *id047
+    UserPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id048
+    AreaPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Area'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id049
+    AssignmentPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Assignment'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id050
+    GatewayPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Gateway'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id051
+    CameraPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Camera'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id012
+    IncidentPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Incident'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id052
+    TimelineEntryPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineEntry'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id053
+    NotificationPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id054
+    RecipientPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recipient'
+        page:
+          $ref: '#/components/schemas/PageInfo'
+      required:
+      - data
+      - page
+      additionalProperties: false
+      example: *id055
+x-contract-rules:
+  authorization: Admin all; PIC assigned areas and mutations; viewer assigned areas read-only. Out-of-scope object
+    IDs return 404; forbidden role operation returns 403.
+  pagination: Cursor default20/max100; immutable sort id tie-breaker; cursor bound to filters; 422 invalid cursor;
+    no promises of snapshot pagination during concurrent updates.
+  timestamps: Responses UTC RFC3339 Z; requests require offset; daily dashboard/report aggregation explicit IANA
+    timezone Asia/Jakarta default.
+  idempotency: Gateway incident event dedup retained for lifetime of retained incident; evidence identity immutable;
+    user mutation keys 7 days; credential replay 10 minutes.
+  offline: STB durable SQLite outbox; exponential jitter retry; no incident loss after process restart; backend
+    ACK after commit. Stale observations cannot mark camera online.
+  notifications: Transactional SQL outbox + leased worker; unique incident+recipient+kind+reminder_index; GOWA accepted
+    is not delivered; ambiguous sends unknown and require reconciliation.
+  persistence: Backend API/worker run alongside YOLO in SAME cloud sandbox. Durable PostgreSQL + private evidence
+    storage live outside disposable sandbox lifecycle. Preview cache transient.

@@ -1,0 +1,445 @@
+SAFEGUARD BACKEND — RENCANA DAN ATURAN KONTRAK
+Versi 0.1.0-draft | 10 Desember 2026
+
+Status: rancangan untuk disepakati dan dibangun di Kiro, bukan API yang sudah berjalan.
+Sumber kebutuhan: daftar fitur pengguna di chat ini.
+Acuan kode: commit 952091e61f812e85a9dc357541dfe72161434fe9.
+openapi.yaml berisi kontrak HTTP; examples.json berisi contoh yang dapat dipakai Android/STB.
+Identitas, token, nomor dan group JID dalam contoh adalah data fiktif.
+
+1. KEPUTUSAN ARSITEKTUR
+
+Backend aplikasi dan worker WhatsApp ditempatkan pada Docker Cloud Sandbox (sbx)
+yang SAMA dengan layanan inferensi YOLO saat ini. Tiga proses memiliki lifecycle
+terpisah: YOLO :8080 (tetap), API baru :8000, worker antrean tanpa port publik.
+Publish port backend melalui mekanisme sbx yang sudah dipakai repo.
+Tidak mengasumsikan docker compose atau Docker-in-Docker tersedia di sandbox.
+Compose boleh menjadi alat development lokal; bukan syarat deployment sbx.
+
+STB:
+  Kamera -> relay -> YOLO di sbx -> hasil kembali -> decision engine lokal.
+  Decision engine -> buzzer lokal, DB insiden lokal, outbox -> bridge backend.
+  Bridge mengirim HTTPS ke backend; STB tidak perlu membuka port ke internet.
+
+sbx:
+  YOLO dan API/worker berada dalam sandbox yang sama.
+  Android -> HTTPS API, backend -> GOWA.
+  API/worker -> PostgreSQL persisten dan penyimpanan foto privat.
+
+Database dan foto asli disimpan DI LUAR lifecycle sandbox yang bisa diganti.
+Ini tetap memenuhi penempatan backend bersama YOLO. Pilihan penyedia belum
+ditentukan; jangan membuat akun/infrastruktur atau mengisi credential karangan.
+Untuk development lokal: PostgreSQL lokal dan adapter file storage lokal.
+SQLite lokal hanya untuk outbox STB dan fixture; bukan DB pusat operasional.
+
+FastAPI + Pydantic untuk API baru; SQLAlchemy + Alembic untuk DB; worker Python
+berbasis SQL outbox untuk WhatsApp. Gunakan satu worker API lebih dulu dan ukur
+persaingan CPU/RAM dengan pool inferensi. Tidak perlu Redis/Celery untuk MVP.
+Backend baru tidak mengganti aiohttp YOLO, relay, engine, atau SGSM.
+
+2. IMPLIKASI KHUSUS SANDBOX
+
+deploy/hari_tes.sh sekarang memakai --ttl 23h --on-timeout stop.
+deploy/selesai_tes.sh menghentikan sandbox; ini juga akan mematikan API/worker.
+Saat sbx berhenti, login API, preview, dan pengiriman WhatsApp TIDAK berjalan.
+Keputusan lokal STB tetap menyimpan keadaan/insiden, tetapi tanpa inferensi
+segar monitoring terganggu; tidak ada jaminan deteksi baru saat YOLO berhenti.
+
+Docker mendokumentasikan bahwa stop dapat mempertahankan sandbox; delete/recreate
+adalah lifecycle berbeda. Jangan mengklaim setiap stop menghapus data, dan jangan
+mengandalkan filesystem sandbox sebagai satu-satunya salinan data pusat.
+Cloud volume tidak disamakan dengan database eksternal: dukungannya bergantung
+pada akun dan snapshot volumenya tidak diperbarui terus-menerus.
+
+API base URL adalah URL publish port backend yang didapat dari sbx inspect.
+Android memiliki pengaturan environment/base URL; jangan hardcode ID sandbox.
+MVP: distribusikan base URL terbaru ke tim melalui konfigurasi pengujian.
+Produksi dengan alamat tetap memerlukan hostname/proxy/discovery stabil di luar
+sandbox. Domain/proxy tersebut belum disediakan oleh kontrak ini.
+Android tidak pernah menerima Docker PAT atau token admin YOLO.
+Tambah egress allowlist untuk host/port DB, storage dan GOWA yang benar-benar
+dipilih. Nilai rahasia disimpan sebagai konfigurasi server; tidak masuk Git.
+
+3. BATAS TANGGUNG JAWAB
+
+STB satu-satunya otoritas kondisi deteksi/akhir insiden. Hasil server/apd.py
+adalah ringkasan viewer, bukan sumber pembentukan insiden backend.
+Backend menerima insiden yang sudah dikonfirmasi engine dan mengurus:
+akun/role/area, akses Android, penanganan PIC, foto, rekap, audit, dan WhatsApp.
+Tidak membuat satu insiden per frame, tidak menjalankan ulang threshold APD.
+SGSM tetap konsol teknis lokal. Role admin/pic/viewer backend berbeda dari
+owner/developer/operator SGSM; sesi dan kredensialnya tidak dibagi.
+Mute alarm, FCM, ekspor CSV, review admin atas dugaan salah deteksi, dan ubah
+model/pipeline dari mobile bukan prioritas awal; tidak ditambahkan diam-diam.
+
+4. AKSES, LOGIN, DAN AKUN
+
+Admin: semua area; buat/deaktifkan akun, area, kamera, gateway, penugasan dan
+penerima WhatsApp. Admin bisa melakukan penanganan.
+PIC: baca area yang ditugaskan; menerima/menangani insiden, catatan dan laporan
+dugaan salah deteksi. Transisi lanjutan hanya PIC penanggung jawab atau admin.
+Viewer opsional: baca area yang ditugaskan; tidak boleh mengubah data.
+
+Backend mengecek role dan penugasan terkini di setiap endpoint, termasuk foto,
+preview, laporan, dan cursor. Token lama tidak mempertahankan izin yang dicabut.
+Objek di luar area pengguna -> 404; operasi role yang dilarang -> 403.
+Token STB ditolak pada /api/v1; token user ditolak pada /edge/v1.
+Gateway hanya boleh mengirim kamera/insiden miliknya yang sudah dipetakan admin.
+Tidak ada public registration. Admin awal dibuat melalui CLI/seed lokal dengan
+secret dari environment; jangan menaruh password default produksi di source.
+
+Usulan sesi: access JWT 15 menit + refresh opaque 30 hari, hashed di DB.
+Refresh dirotasi, reuse membatalkan keluarga sesi; Android menyerialkan refresh.
+Logout/deaktivasi akun mencabut sesi; backend memeriksa session ID aktif.
+Password di-hash dengan algoritme password hashing yang sesuai, bukan SHA biasa.
+Rate limit login dan jangan mencetak token/password ke log.
+
+5. ID, DUPLIKAT, URUTAN DAN OFFLINE
+
+ID publik backend: UUID. ID gateway dan pemetaan kamera tetap saat sbx diganti.
+ID lokal engine saat ini berupa string, misalnya cam-3-20261210100000-1; jangan
+memaksanya menjadi UUID dan jangan menjadikannya ID unik global.
+
+Bridge menambahkan source_incident_uid UUID sekali per kejadian dan menyimpan
+mapping persisten terhadap identitas insiden lokal (id + opened timestamp).
+Mapping dibuat sebelum pengiriman; tidak dibuat ulang pada retry/reboot.
+Saat memperluas engine, paling baik UID/mapping dan journal outbox dibuat pada
+transaksi penyimpanan insiden yang sama. Tetap kompatibel dengan id lama.
+Backend memberi incident_id UUID dan UNIQUE(gateway_id, source_incident_uid).
+
+Setiap snapshot insiden membawa event_id UUID persisten dan source_revision
+integer meningkat per insiden. Snapshot lengkap memuat keadaan deteksi terbaru.
+Backend transaction: inbox event + perubahan insiden + timeline + pekerjaan WA.
+ACK hanya setelah commit. Unique constraints dan transaksi, bukan hanya cache,
+menjadi dasar dedup saat dua request bersamaan.
+
+Aturan:
+- event_id+body sama: 200, duplicate=true, incident_id yang sama, tanpa job baru.
+- event_id sama tetapi body berbeda: 409 IDEMPOTENCY_CONFLICT.
+- source_revision sama + isi snapshot semantik berbeda: 409 REVISION_CONFLICT.
+- revision lama yang baru sampai: 200 applied=false; tidak menimpa keadaan baru.
+- revision melompat boleh, karena snapshot lengkap; jangan kehilangan akhir.
+- snapshot pertama sudah ended boleh: simpan riwayat, tidak kirim alarm basi.
+- ended tidak boleh diaktifkan lagi oleh UID yang sama.
+- kamera tidak dikenal/tidak milik gateway: 409 UNKNOWN_CAMERA.
+- source_camera_id dan confirmed_at tetap untuk source_incident_uid tersebut.
+- ended wajib memiliki ended_at dan end_reason; active keduanya harus null.
+- occurred_at >= confirmed_at; ended_at >= confirmed_at; timestamp masa depan
+  lebih dari 5 menit ditolak. Snapshot lebih lama diizinkan untuk sinkron offline.
+
+Dedup event dan bukti dipertahankan selama insiden masih disimpan; jangan
+menghapus inbox lebih cepat dari data insiden lalu membuka celah replay.
+STB outbox di SQLite lokal: kirim ulang exponential backoff + jitter; hapus/
+tandai ACK hanya sesudah respons sukses dipersistenkan. Retry 429/5xx/timeout;
+4xx validasi diparkir dengan alasan untuk diperbaiki, bukan dibuang.
+Backlog heartbeat/preview tidak dikirim ulang; kirim keadaan terbaru saja.
+status_revision heartbeat monoton dan persisten lintas reboot.
+
+User/admin mutations memakai Idempotency-Key UUID per aksi yang dimaksudkan.
+Scope key: actor+method+normalized path. Body canonical JSON harus sama.
+Retry key sama mengembalikan status/body tersimpan, termasuk create 201.
+Retensi minimum 7 hari; key yang lewat retensi tidak boleh dipakai ulang oleh
+client. Operasi credential memiliki replay rahasia dibatasi 10 menit (terenkripsi
+di penyimpanan replay); setelah itu 409 CREDENTIAL_REPLAY_EXPIRED, tidak merotasi
+lagi pada key lama. Jangan menyimpan credential replay di plaintext/log.
+
+6. KONDISI DETEKSI DAN PENANGANAN
+
+detection_status:
+  active | ended  (hanya dari STB)
+monitoring_status:
+  ok | lost      (kehilangan monitoring tidak sama dengan aman)
+end_reason:
+  recovered | person_left | monitoring_lost_timeout | unknown
+
+Mapping alasan lokal jangan ditebak: kode lama 'selesai' bisa berarti lebih dari
+satu kondisi. Gunakan unknown bila tidak tersedia bukti penyebab yang spesifik.
+violation_type: no_helmet | no_vest | both, berasal dari union kinds insiden.
+both tidak membuktikan satu orang tidak memakai kedua APD; insiden per kamera
+bisa menggabungkan beberapa orang yang melanggar jenis berbeda.
+
+handling_status:
+  new -> accepted -> in_progress -> done
+Terima pertama mengisi assignee_id actor PIC jika tidak ditentukan.
+Admin bisa menunjuk PIC aktif yang mendapat penugasan pada area insiden.
+Admin boleh membuka ulang done -> accepted dengan catatan; seluruhnya diaudit.
+Setiap transisi memerlukan expected_version dan Idempotency-Key.
+version insiden adalah versi resource backend (berubah pada perubahan deteksi,
+penanganan, bukti dan laporan); 409 VERSION_CONFLICT -> ambil detail lalu ulangi
+dengan keputusan pengguna yang masih berlaku. Jangan otomatis menimpa.
+
+PIC menekan done TIDAK mengubah detection_status/ended_at, mematikan buzzer,
+atau menghapus insiden. Android harus menampilkan kedua status secara terpisah.
+Pada dashboard, active tetap dihitung walaupun handling sudah done.
+Dugaan salah deteksi adalah laporan/catatan immutable; bukti dan output asli
+tetap disimpan. Laporan tidak otomatis mengubah engine atau membatalkan WA.
+
+Area/nama kamera disalin sebagai snapshot saat insiden pertama masuk.
+Pemindahan kamera ke area baru hanya berlaku bagi insiden baru; histori tidak
+berpindah hak akses secara diam-diam. Semua perubahan admin tercatat di audit.
+
+7. FOTO BUKTI
+
+1) POST /edge/v1/incidents sampai ACK.
+2) POST /edge/v1/incidents/{source_incident_uid}/evidence, multipart/form-data:
+   evidence_id, captured_at, sha256, match_quality, source_frame_seq opsional,
+   file dengan Content-Type image/jpeg.
+3) Backend memverifikasi JPEG nyata, <=5 MiB dan <=20 megapixel, hash, ownership,
+   lalu menulis bytes ke storage privat dan metadata DB. ACK setelah keduanya
+   tersedia; failure di tengah tidak mengembalikan sukses. Orphan storage bisa
+   dibersihkan terpisah. Ulang dengan evidence_id sama menghasilkan metadata sama.
+4) Bukti pertama menjadi primary; berikutnya ditambahkan tanpa menimpa asli.
+5) Android GET content_path dengan bearer user; bytes JPEG, tidak base64 JSON.
+   Periksa area sebelum mengambil file. Cache-Control: private, no-store.
+
+evidence_status: awaiting | available | unavailable. primary_evidence boleh null;
+jangan mengirim URL palsu atau gambar placeholder seolah-olah bukti.
+capture time adalah waktu gambar, bukan waktu upload.
+
+CELAH KODE SAAT INI: relay hanya memiliki JPEG terakhir, belum arsip per seq
+untuk insiden. Tambah buffer pendek JPEG bertanda seq/t_in di STB dan hook saat
+engine membuka insiden. Frame yang relevan harus disalin ke spool bukti lokal.
+Simpan sebelum link cloud dibutuhkan. Exact frame -> exact_frame; bila mengambil
+frame terdekat -> nearest_frame dan timestamp/seq sebenarnya. Jangan mengklaim
+foto persis frame pemicu bila tidak ada. Hasil lama tanpa foto tetap tampil dengan
+unavailable; peringatan gambar untuk hasil itu tidak bisa dipenuhi.
+
+8. LIVE PREVIEW MVP
+
+Format: JPEG snapshot yang diperbarui, bukan video MJPEG/WebRTC.
+Bridge mengambil cache JPEG gateway lokal tanpa koneksi baru ke kamera.
+PUT /edge/v1/cameras/{source_camera_id}/preview pada <=1 fps, <=1 MiB/frame.
+Hanya frame terbaru; jangan antrekan/retry frame lama. Preview tidak menjadi
+foto bukti otomatis dan tidak menghasilkan insiden.
+
+Android GET /api/v1/cameras/{camera_id}/preview per 1 detik saat layar terlihat,
+hentikan ketika layar ditutup/background. Bearer user di header.
+Backend menyimpan satu frame terbaru per kamera, TTL 5 detik.
+200 image/jpeg + ETag + X-Captured-At + X-Frame-Age-Seconds.
+If-None-Match cocok dan frame masih segar -> 304 tanpa body.
+Tidak ada frame -> 503 PREVIEW_UNAVAILABLE; basi -> 503 PREVIEW_STALE.
+Periksa freshness SEBELUM membalas 304. Jangan menampilkan cache basi sebagai live.
+Preview cache boleh hilang saat restart; foto bukti tidak boleh ikut hilang.
+Tidak memberi akses langsung Android ke port YOLO, kamera, atau SGSM.
+MVP belum menyediakan bounding-box overlay tersinkron; itu fitur selanjutnya.
+
+9. STATUS KAMERA, PAGINATION, WAKTU DAN REKAP
+
+Kamera memiliki connectivity dan monitoring terpisah. Online Wi-Fi tidak
+berarti inferensi berjalan. Heartbeat STB setiap 10 s; observasi basi >30 s
+menjadi offline/stale atau unknown bila belum pernah ada observasi.
+Gunakan waktu observasi kamera/frame, bukan sekadar kedatangan batch heartbeat.
+Backend mengembalikan last_seen_at/status_observed_at/is_stale agar aplikasi
+menunjukkan umur data. Receipt heartbeat lama tidak menghidupkan kamera palsu.
+
+Pagination cursor default 20, maksimum 100. Gunakan next_cursor yang opaque
+beserta filter yang sama; backend mengikat cursor ke filter/scope.
+Insiden: started_at DESC,id DESC. Timeline: recorded_at ASC,id ASC.
+Daftar lain: id ASC. Invalid cursor/filter/timezone -> 422.
+Tidak menjamin snapshot pagination saat data sedang berubah; Android dedup by id.
+Rentang tanggal berupa timestamp [from,to), maksimum 366 hari, from < to.
+
+Semua response timestamp RFC3339 UTC Z. Request wajib offset Z/+07:00, tidak
+menerima naive datetime. Tampilan mengikuti timezone Android.
+Dashboard/rekap harian memakai IANA timezone; default Asia/Jakarta (UTC+7).
+Contoh 10 Desember WIB:
+from=2026-12-09T17:00:00Z, to=2026-12-10T17:00:00Z.
+Jumlah insiden hari itu berdasarkan started_at, bukan received_at atau frame.
+Kamera yang tidak pernah punya status masuk unknown, bukan online.
+Rekap both dihitung sekali di kategori both. Tidak menghitung kepatuhan persen
+dari ketiadaan insiden. CSV ditunda sampai query rekap stabil.
+
+10. WHATSAPP GOWA
+
+Worker mengambil pekerjaan SQL outbox dengan lease/row locking. Restart worker
+tidak menghilangkan pekerjaan. Unique key:
+  incident_id + recipient_id + kind(initial/reminder) + reminder_index.
+Satu pesan awal per penerima per insiden; jangan job per frame/update insiden.
+Aktifkan notifikasi sesudah STB konfirmasi DAN primary evidence tersedia.
+Jika foto pending, tunggu paling lama evidence_wait_seconds; bila foto tidak
+tersedia pada batas itu, catat failed EVIDENCE_UNAVAILABLE, jangan kirim bukti
+karangan. Bukti datang belakangan boleh membangunkan job yang belum terkirim
+selama batas usia awal masih berlaku; gunakan job/dedup key yang sama.
+Job yang awalnya queued hanya dikirim bila insiden masih active dan cukup baru.
+Selalu hitung ulang kondisi tepat sebelum send, jangan hanya saat enqueue.
+
+Caption contoh:
+  SafeGuard | Insiden {incident_id}
+  Area: Laboratorium A
+  Kamera: Kamera Pintu Lab
+  Waktu: 10 Desember 2026 10:00 WIB
+  Pelanggaran: tanpa helm
+Foto dikirim backend ke GOWA sebagai multipart binary; tidak membocorkan foto
+melalui public URL. Nomor telepon disimpan E.164; adapter mengubah ke format
+GOWA sesuai versi. Grup memakai group JID yang valid (@g.us).
+
+GOWA upstream menyediakan /send/image untuk foto+caption; versi yang dipasang,
+device/account header, otentikasi, response dan webhook HARUS dicek di instance
+tim sebelum adapter final. Kontrak Android tidak tergantung versi GOWA.
+GOWA_BASE_URL, user/password/API credentials/device ID hanya di server.
+Pilih instance GOWA persisten yang sudah tersedia jika ada; menyatukan API dengan
+YOLO tidak mengharuskan memindahkan sesi WhatsApp ke sandbox.
+
+Status internal yang dipublikasikan:
+queued -> sending -> accepted
+                   -> retrying -> sending
+                   -> failed
+                   -> unknown (hasil kirim ambigu)
+                   -> skipped (kebijakan/usia/insiden berakhir)
+accepted berarti GOWA menerima, BUKAN bukti sampai/dibaca oleh penerima.
+delivered/read baru ditambahkan setelah adapter receipt/webhook nyata dibuktikan.
+
+Retry usulan 5 percobaan dengan delay 5/15/60/180 detik + jitter; hormati
+Retry-After bila ada. Retry hanya ketika diketahui belum diterima provider.
+Timeout setelah request mungkin diterima -> unknown; lakukan rekonsiliasi
+berdasarkan message ID/idempotency provider bila tersedia, bukan blind resend.
+Crash worker setelah provider accepted sebelum DB commit juga hasil ambigu.
+Dedup lokal dapat menjamin satu JOB, tidak menjamin exactly-once pada provider
+yang tidak memiliki primitive idempotency/reconciliation.
+
+Pengingat default nonaktif; admin boleh mengaktifkan, minimum interval 60 s,
+default interval 300 s dan maksimum 3 pengingat. Hanya saat deteksi active,
+monitoring ok/segar, PIC belum done, penerima masih aktif. Saat worker hidup
+kembali, jangan memborong semua reminder yang terlewat; jadwalkan satu slot
+berikutnya saja dan lanjutkan counter persisten.
+Initial maksimal usia default 300 s; snapshot ended/backlog basi disimpan
+tanpa peringatan awal. Batas usia ini berlaku bagi pesan initial; pengingat
+mengikuti freshness observasi monitoring terbaru, bukan usia awal insiden.
+Perubahan alamat/deaktivasi penerima membatalkan job belum terkirim ke target
+lama; audit/delivery yang sudah diterima provider tetap dipertahankan.
+
+11. FORMAT ERROR
+
+Semua error API memakai:
+{"error":{"code":"VERSION_CONFLICT","message":"Data berubah, muat ulang detail.",
+          "request_id":"<uuid>","details":[]}}
+Format ini juga berlaku untuk error validasi FastAPI (jangan dibiarkan beda).
+400 BAD_REQUEST (JSON rusak)
+401 UNAUTHENTICATED (token hilang/invalid/expired/revoked)
+403 FORBIDDEN (role tidak boleh operasi)
+404 NOT_FOUND (objek hilang atau di luar scope area)
+409 VERSION_CONFLICT, INVALID_TRANSITION, IDEMPOTENCY_CONFLICT,
+    REVISION_CONFLICT, UNKNOWN_CAMERA, INCIDENT_NOT_INGESTED,
+    CREDENTIAL_REPLAY_EXPIRED, CONFLICT
+413 PAYLOAD_TOO_LARGE
+415 UNSUPPORTED_MEDIA_TYPE
+422 VALIDATION_ERROR (termasuk cursor, timezone, time range, image decode/hash)
+429 RATE_LIMITED (+ Retry-After bila diketahui)
+503 DEPENDENCY_UNAVAILABLE, PREVIEW_UNAVAILABLE, PREVIEW_STALE
+500 INTERNAL_ERROR (error tidak terduga; request_id, tanpa stack trace/secret).
+
+12. MODEL DATA MINIMUM
+
+users, auth_sessions, areas, area_assignments, gateways, camera_registry,
+camera_status, incidents, incident_notes, false_positive_reports,
+incident_timeline, evidence, area_notification_settings, recipients,
+notification_jobs, notification_attempts, gateway_inbox, mutation_idempotency,
+admin_audit.
+Tidak semua harus tabel terpisah jika digabung dengan alasan yang jelas.
+Jangan membaca/mengubah SQLite engine/STB langsung dari cloud.
+Area assignment diperiksa lewat join/scope query backend, bukan filter UI saja.
+Foto privat di storage; DB menyimpan metadata+storage key, bukan base64 image.
+
+13. URUTAN BUILD DI KIRO DAN BUKTI SELESAI
+
+A. Sepakati kontrak dan mock
+   Periksa openapi.yaml+notes, buat requirements/design/tasks Kiro.
+   Hasil: schema valid, contoh valid, Android bisa pakai fixture/mock.
+   Mock diberi label dan tidak menjadi sumber data production.
+B. Fondasi backend
+   Migration DB, auth, RBAC area, admin bootstrap dan registry.
+   Hasil: PIC area A tidak bisa membaca kamera/foto/insiden area B.
+C. Irisan integrasi pertama
+   Bridge STB/outbox -> incident ingest -> evidence -> list/detail Android.
+   Hasil: kirim ulang snapshot/foto berkali-kali tetap satu insiden/satu bukti.
+D. Penanganan
+   Transisi, assignee, catatan, timeline, dugaan salah deteksi.
+   Hasil: PIC done sementara detection active tetap dua keadaan berbeda.
+E. WhatsApp
+   SQL outbox/worker + adapter GOWA; mock default dalam tes, real hanya pada
+   nomor/grup uji yang diizinkan pemilik.
+   Hasil: foto+caption nyata; dedup/retry/status ambigu diuji.
+F. Monitoring, preview, rekap dan deployment bersama
+   Heartbeat expiry, JPEG cache TTL/ETag, laporan, start/stop/health API+worker.
+   Hasil: restart/recreate sbx tidak hilangkan DB/foto/outbox; Android bisa
+   mengganti URL; YOLO tetap lolos tes protokol lama.
+
+Terima kontrak bertahap: auth+camera+ingest+evidence+incident detail dapat
+dibagikan lebih dulu; perubahan breaking sesudah tim integrasi memerlukan
+versi API baru atau kesepakatan migrasi. Tidak mengganti nama field sepihak.
+
+14. UJI PENERIMAAN PENTING
+
+- Duplikat konkuren event/foto/mutasi user tidak menggandakan hasil.
+- Event lama tidak membuka ulang insiden ended; first snapshot ended disimpan.
+- Outage -> restart bridge -> backlog di-ACK -> tidak hilang/tidak spam WA.
+- Role/area dicek juga pada URL foto, preview, report dan pagination.
+- PIC done tidak menutup engine incident atau menandai area aman.
+- Foto yang sama immutable, beda isi pada evidence_id sama ditolak.
+- Tidak ada foto: status jujur, WA gambar tidak dipalsukan.
+- Heartbeat basi tidak membuat online; preview basi bukan 304/live.
+- Perubahan kamera area tidak memindahkan riwayat lama.
+- Token STB tidak dapat login user; token user tidak bisa inject insiden.
+- GOWA accepted tidak dilabel delivered; timeout ambigu tidak blind resend.
+- Worker crash recovery, reminder spacing dan dedup recipient teruji.
+- Batas hari WIB, [from,to), both counted once, cursor tie-breaker teruji.
+- DB/foto tetap bisa dibaca setelah sandbox diganti dan konfigurasi dipulihkan.
+- Tes asli engine/relay/temporal tetap lulus setelah perubahan integrasi STB.
+
+15. SUMBER DAN HAL YANG MASIH PERLU DITENTUKAN
+
+Kode: engine/core.py, engine/service.py, relay/relay.py, sgsm/app.py,
+deploy/hari_tes.sh, deploy/sbx_deploy.sh dan deploy/selesai_tes.sh.
+Rencana historis: docs/handoff/RENCANA_SYSTEM_MANAGEMENT.md; tidak semua isinya
+sudah diimplementasikan. Kebutuhan pengguna terbaru menjadi acuan scope.
+
+Dokumentasi yang diverifikasi:
+https://docs.docker.com/ai/sandboxes/cloud/usage/
+https://docs.docker.com/ai/sandboxes-api/concepts/
+https://fastapi.tiangolo.com/features/
+https://kiro.dev/docs/specs/feature-specs/
+https://kiro.dev/docs/steering/
+https://kiro.dev/docs/models/available-models/
+https://github.com/aldinokemal/go-whatsapp-web-multidevice
+https://github.com/aldinokemal/go-whatsapp-web-multidevice/discussions/642
+
+Belum ditentukan: penyedia DB/storage, alamat+versi+auth instance GOWA, akun
+admin/PIC nyata, area nyata, hostname API stabil, dan kebijakan retensi foto.
+Semua dapat menjadi environment/adapter; bukan alasan menunda kontrak/mock.
+Tidak ada deploy, akun cloud baru, pesan WhatsApp, atau perubahan perangkat yang
+dilakukan dalam penyusunan rancangan ini.
+
+16. CATATAN IMPLEMENTASI BACKEND (tanpa perubahan endpoint/field)
+
+Diselaraskan dengan backend/ lokal. openapi.yaml tidak berubah; Android/STB tetap kompatibel.
+
+Kamera enabled=false:
+- Kamera TERDAFTAR milik gateway tetap diterima walau enabled=false: snapshot baru,
+  revisi insiden lama, bukti, heartbeat, preview, termasuk backlog offline.
+  Riwayat tidak hilang. 409 UNKNOWN_CAMERA hanya untuk kamera yang tidak terdaftar
+  atau milik gateway lain.
+- Kamera nonaktif tidak memicu peringatan baru: tidak ada job initial untuk insiden
+  baru, dan job yang sudah antre ditandai skipped CAMERA_DISABLED.
+
+Foto terlambat:
+- Job initial failed EVIDENCE_UNAVAILABLE dibangunkan kembali (baris/dedup key sama)
+  saat primary evidence tersimpan, hanya bila insiden masih active dan usia belum
+  melewati max_initial_age_seconds. accepted, unknown, skipped, dan failed karena
+  sebab lain tidak pernah dibangunkan.
+
+Klasifikasi GOWA (memperketat bagian 10):
+- retry   : koneksi tidak pernah terbentuk (DNS/refused/TLS/connect timeout), HTTP 429.
+- failed  : 4xx selain 408/429 (penolakan eksplisit).
+- unknown : 408, 3xx, 5xx termasuk 503, timeout/putus setelah koneksi terbentuk,
+            2xx dengan body tidak dikenali. Tidak ada kirim ulang otomatis.
+  Alasan: 408/503 bisa berasal dari proxy setelah GOWA menerima request.
+
+last_error_code tambahan: CAMERA_DISABLED.
+
+Rate limit umum: 600 request/60 s per user (/api/v1) dan 1200/60 s per gateway
+(/edge/v1) -> 429 RATE_LIMITED + Retry-After. Penghitung per proses API (1 worker ASGI).
+
+Penyimpanan foto: hanya adapter filesystem; persisten sebatas direktori/mount
+SG_STORAGE_DIR. Direktori di filesystem sandbox hilang saat sandbox dihapus/recreate.
+Klaim "DB/foto tetap ada setelah sbx diganti" (bagian 13F) BELUM terbukti sampai
+PostgreSQL dan penyimpanan foto eksternal dipilih, dikonfigurasi, dan diuji.

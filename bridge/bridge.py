@@ -2,7 +2,6 @@
 """Outbound STB bridge for the supplied v1 draft. No buzzer or cloud lifecycle control."""
 import asyncio
 import datetime as dt
-import fcntl
 from email.utils import parsedate_to_datetime
 import hashlib
 import json
@@ -18,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, FormData
+import preview_overlay
 
 sys.path.insert(0, os.environ.get('BRIDGE_ENGINE_DIR', str(Path(__file__).resolve().parent.parent / 'engine')))
 import backend_journal as journal
@@ -171,17 +171,49 @@ class Bridge:
         except (ClientError, OSError, asyncio.TimeoutError, ValueError):
             pass
 
+    async def annotated_preview(self, http, camera):
+        try:
+            async with http.get(self.relay + '/api/results',
+                                params={'cam': camera, 'since': str(time.time() - 4)}) as r:
+                if r.status != 200:
+                    return None
+                result = preview_overlay.latest_result((await r.json()).get('results') or [], time.time())
+            if result is None:
+                return None
+            async with http.get(self.relay + '/api/evidence/' + camera,
+                                params={'seq': str(result['seq']), 'at': str(result['t_in'])}) as r:
+                if r.status != 200 or r.content_type != 'image/jpeg':
+                    return None
+                jpeg = await r.read()
+                if len(jpeg) > 1048576:
+                    return None
+                at = float(r.headers['X-Frame-Received-At'])
+                seq = int(r.headers['X-Source-Frame-Seq'])
+                quality = r.headers['X-Match-Quality']
+            jpeg = await asyncio.to_thread(preview_overlay.render, jpeg, result, seq=seq,
+                                          captured_at=at, quality=quality, now=time.time())
+            return jpeg, at, str(seq)
+        except (ClientError, OSError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
+            return None
+
     async def previews(self, http):
         # Latest-only, <=1 FPS/camera. No durable retry queue for previews.
         for camera in self.cameras:
             try:
-                async with http.get(self.relay + '/api/preview/' + camera) as r:
-                    if r.status != 200 or r.content_type != 'image/jpeg': continue
-                    at = float(r.headers['X-Frame-Received-At'])
-                    if time.time() - at > 5 or at > time.time() + 1: continue
-                    jpeg = await r.read()
-                    if len(jpeg) > 1048576: continue
-                    seq = r.headers.get('X-Source-Frame-Seq')
+                annotated = await self.annotated_preview(http, camera)
+                if annotated:
+                    jpeg, at, seq = annotated
+                else:
+                    async with http.get(self.relay + '/api/preview/' + camera) as r:
+                        if r.status != 200 or r.content_type != 'image/jpeg': continue
+                        at = float(r.headers['X-Frame-Received-At'])
+                        if time.time() - at > 5 or at > time.time() + 1: continue
+                        jpeg = await r.read()
+                        if len(jpeg) > 1048576: continue
+                        seq = r.headers.get('X-Source-Frame-Seq')
+                    jpeg = await asyncio.to_thread(preview_overlay.render, jpeg)
+                if time.time() - at > 5:
+                    continue
                 form = FormData(); form.add_field('captured_at', journal.utc(at))
                 if seq: form.add_field('source_frame_seq', seq)
                 form.add_field('file', jpeg, filename='preview.jpg', content_type='image/jpeg')
@@ -233,6 +265,7 @@ def main():
         return
     path = args.db
     if not Path(path).is_file(): parser.error('engine database must exist before the bridge starts')
+    import fcntl  # Linux daemon lock; keep pure/HTTP checks importable on Windows.
     lock = open(path + '.bridge.lock', 'a')
     os.chmod(lock.name, 0o600)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

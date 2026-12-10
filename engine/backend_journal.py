@@ -25,6 +25,8 @@ def setup(db):
       quality TEXT, sha256 TEXT, jpeg BLOB, state TEXT DEFAULT 'queued',
       attempts INTEGER DEFAULT 0, next_at REAL DEFAULT 0, error TEXT, ack_at REAL);
     CREATE TABLE IF NOT EXISTS backend_meta(key TEXT PRIMARY KEY,value TEXT);
+    CREATE TABLE IF NOT EXISTS backend_evidence_audit(
+      uid TEXT PRIMARY KEY,original_jpeg BLOB,metadata TEXT);
     """)
     db.commit()
 
@@ -64,16 +66,25 @@ def evidence_pending(db, inc):
     return db.execute("SELECT uid FROM backend_mapping WHERE local_id=? AND opened=? AND evidence_state='pending' "
                       "AND uid NOT IN(SELECT uid FROM backend_evidence)", (inc['id'], inc['opened'])).fetchone()
 
-def capture(db, inc, jpeg=None, captured_at=None, seq=None, quality=None, max_bytes=268435456):
+def capture(db, inc, jpeg=None, captured_at=None, seq=None, quality=None, max_bytes=268435456,
+            original_jpeg=None, metadata=None):
     row = evidence_pending(db, inc)
     if row is None:
         return
     uid = row[0]
+    # Original frames follow the bridge's seven-day uploaded-image retention.
+    db.execute("UPDATE backend_evidence_audit SET original_jpeg=NULL WHERE uid IN "
+               "(SELECT uid FROM backend_evidence WHERE state='sent' AND ack_at<?)",
+               (time.time() - 7 * 86400,))
     used = db.execute('SELECT coalesce(sum(length(jpeg)),0) FROM backend_evidence').fetchone()[0]
-    if not jpeg or len(jpeg) > 5242880 or used + len(jpeg) > max_bytes:
+    used += db.execute('SELECT coalesce(sum(length(original_jpeg)),0) FROM backend_evidence_audit').fetchone()[0]
+    if not jpeg or len(jpeg) > 5242880 or used + len(jpeg) + len(original_jpeg or b'') > max_bytes:
         db.execute("UPDATE backend_mapping SET evidence_state='unavailable' WHERE uid=?", (uid,))
         record(db, inc)
     else:
         db.execute('INSERT INTO backend_evidence(uid,evidence_id,captured_at,seq,quality,sha256,jpeg) VALUES(?,?,?,?,?,?,?)',
                    (uid, str(uuid.uuid4()), utc(captured_at), seq, quality, hashlib.sha256(jpeg).hexdigest(), jpeg))
+        if original_jpeg is not None:
+            db.execute('INSERT INTO backend_evidence_audit(uid,original_jpeg,metadata) VALUES(?,?,?)',
+                       (uid, original_jpeg, metadata))
     db.commit()

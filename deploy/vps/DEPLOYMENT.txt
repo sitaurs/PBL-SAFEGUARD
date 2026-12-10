@@ -1,0 +1,128 @@
+SAFEGUARD — DEPLOYMENT AKTIF
+10 Desember 2026
+
+Backend API:
+https://safeguard-api.43.156.234.114.sslip.io
+
+Base URL Retrofit Android (trailing slash):
+https://safeguard-api.43.156.234.114.sslip.io/api/v1/
+
+Health:
+https://safeguard-api.43.156.234.114.sslip.io/health/live
+
+STB:
+https://safeguard-api.43.156.234.114.sslip.io/edge/v1/
+STB 192.168.2.105 memiliki bridge aktif yang sudah terhubung ke API ini.
+Service: safeguard-bridge.service, source /opt/safeguard-bridge/bridge.py.
+Bridge memakai journal/outbox engine dan mengirim heartbeat, event, foto,
+serta preview terbaru melalui token gateway terpisah.
+Bridge yang sudah ada dipertahankan; firmware/engine tidak diubah dalam sesi ini.
+Gateway tambahan yang sempat dibuat saat integrasi dinonaktifkan beserta
+registrasi kamera/area tambahannya. Gateway STB yang mengirim data tetap aktif.
+
+Lokasi:
+- Backend ada di VPS 43.156.234.114, bukan di sbx.
+- YOLO tetap berada di sandbox safeguard-infer-1, port 8080.
+- Source backend: /opt/safeguard-backend/backend
+- Docker Compose: /opt/safeguard-backend/compose.yaml
+- Image: safeguard-backend:20261210
+- Container API: safeguard-backend-api-1
+- Satu worker ASGI.
+- Internal: 127.0.0.1:18000 -> container :8000.
+- Port 8000 milik aplikasi VPS lain tidak diubah.
+- Nginx: /etc/nginx/sites-available/safeguard-backend
+- Foto privat: /var/lib/safeguard/evidence (bind mount /data/evidence).
+  Foto bertahan terhadap restart/rebuild container dan tidak bergantung sbx.
+  Ini disk VPS, bukan object storage eksternal atau backup di luar VPS.
+- PostgreSQL 16 Neon:
+  project SafeGuard / quiet-feather-15816264
+  branch production / br-winter-voice-bi9j6qbp
+  database safeguard, region aws-ap-southeast-1.
+- Runtime memakai pooled connection; migrasi pertama memakai direct connection.
+
+Konfigurasi:
+- Server env: /opt/safeguard-backend/.env (mode 600).
+- Salinan lokal: deploy/vps-backend.env, Git-ignored.
+- Akun admin/password awal: deploy/backend-access.env, Git-ignored.
+  Username admin. Password tidak ditulis ke dokumentasi atau log.
+- Tidak ada public registration.
+- Tidak ada frontend login web. Ini REST API untuk Android/klien API.
+- /docs dan /openapi.json memang dinonaktifkan oleh aplikasi.
+  Kontrak lokal tersedia di docs/api/openapi.yaml.
+
+WhatsApp:
+GOWA khusus SafeGuard aktif:
+https://safeguard-wa.43.156.234.114.sslip.io
+Login dashboard: deploy/gowa-access.env (Git-ignored).
+Device ID safeguard; status terakhir connected=true dan logged_in=true.
+Image: ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v9.10.0.
+Internal 127.0.0.1:13100 -> container :3000; backend memakai http://gowa:3000.
+Session disimpan pada /var/lib/safeguard/gowa/storages dan statics.
+GOWA milik aplikasi VPS lain tidak diubah.
+Worker aktif dengan SG_GOWA_MODE=real melalui scripts/gowa_worker.py.
+Worker menahan job saat device belum login/terputus dan melanjutkan saat siap.
+Worker produksi juga menolak JPEG lama/polos tanpa marker anotasi dengan kode
+EVIDENCE_NOT_ANNOTATED sebelum memanggil GOWA.
+Penerima aktif yang sudah ada berakhiran 6524, dipertahankan.
+Pengiriman dari kejadian nyata sudah berjalan. Setelah perbaikan bukti, JPEG
+beranotasi berhasil dibaca lewat HTTPS dan job accepted dengan provider message ID.
+Accepted adalah pengakuan GOWA, bukan bukti penerima telah membaca pesan.
+Tidak mengirim pesan uji atau memutar ulang insiden lama untuk memaksa notifikasi.
+
+Perbaikan bukti 10 Desember 2026:
+- Engine membuka insiden baru hanya bila track saat ini benar-benar terlihat,
+  confidence memenuhi konfigurasi, dan penilaian PPE saat ini MISSING dengan
+  filter VIOLATION. Track tertahan, frame kosong, UNKNOWN/PRESENT tidak cukup.
+- Kandidat yang terpotong batas kiri/kanan tidak membuka insiden baru.
+- Bukti harus exact_frame dengan seq, timestamp, dan dimensi sama seperti hasil
+  inferensi; nearest_frame tidak diberi bounding box atau dikirim sebagai bukti.
+- Kotak orang/pelanggaran dan PPE digambar dari snapshot frame tersebut.
+- JPEG asli dan metadata deteksi disimpan di backend_evidence_audit pada SQLite
+  STB; JPEG beranotasi diunggah dengan hash-nya sendiri. Bukti lama tidak ditimpa.
+  JPEG asli mengikuti retensi tujuh hari setelah upload dan batas spool 256 MiB.
+- Kode STB sebelum perubahan ada di:
+  /opt/safeguard-evidence-fix-20261210-144038/backup
+- Enam regression checks evidence lulus lokal dan STB, seluruh engine_selftest
+  lulus, tiga tes gate worker lulus lokal dan image Docker VPS.
+- Dua kasus held-track/UNKNOWN direproduksi gagal pada baseline sebelum diperbaiki.
+- Ini memperbaiki pembentukan insiden/bukti; model YOLO belum dilatih ulang.
+  False positive model masih memerlukan evaluasi rekaman/dataset.
+
+Perintah di VPS:
+cd /opt/safeguard-backend
+docker compose -p safeguard-backend -f compose.yaml ps
+docker compose -p safeguard-backend -f compose.yaml logs --tail 100 api
+docker compose -p safeguard-backend -f compose.yaml restart api
+curl -fsS https://safeguard-api.43.156.234.114.sslip.io/health/live
+
+Menjalankan kembali worker real yang sudah dikonfigurasi:
+docker compose -p safeguard-backend -f compose.yaml --profile whatsapp up -d worker
+
+Jangan docker compose down -v atau menghapus /var/lib/safeguard/evidence.
+Restart API tidak menghapus PostgreSQL atau foto. Preview/rate-limit cache
+memang per proses dan hilang saat restart.
+
+TLS:
+Sertifikat Let's Encrypt untuk hostname sementara, terverifikasi publik.
+Certbot timer menangani renewal; deploy hook:
+/etc/letsencrypt/renewal-hooks/deploy/50-safeguard-nginx-reload.sh
+Hostname sslip.io bersifat sementara; ganti ke domain tim bila tersedia.
+
+Verifikasi yang benar-benar dilakukan:
+- Build image dan jalankan container pada VPS.
+- Migrasi Alembic 0001 pada PostgreSQL Neon melalui koneksi direct.
+- Buat admin dengan password acak, dikirim lewat stdin.
+- HTTPS publik: health 200, login 200, me/dashboard/cameras/incidents 200.
+- Dashboard tanpa autentikasi ditolak 401.
+- Logout 204.
+- STB journal: 82 event sent, 1 evidence sent; tidak ada error outbox saat dicek.
+- API: 79 insiden dari STB; satu foto asli diambil melalui HTTP terautentikasi,
+  status 200 image/jpeg, 17882 byte.
+- Kamera saat pemeriksaan offline/unknown; preview mengembalikan 503.
+  Live belum terbukti ketika kamera aktif. Preview API berupa JPEG polling,
+  bukan stream video; frame harus berumur maksimal 5 detik.
+- GOWA status device 200 dan terhubung; API/worker/GOWA container aktif,
+  database schema, storage, dan worker heartbeat lulus pemeriksaan CLI.
+- Tidak menjalankan simulator, membuat insiden fiktif, mengirim pesan uji,
+  mengubah firmware, atau melakukan Git commit/push/PR. Engine diperbarui khusus
+  perbaikan held-track dan pembuatan bukti beranotasi setelah laporan pengguna.

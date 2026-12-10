@@ -151,6 +151,8 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
     async def test_engine_copies_complete_chunked_jpeg_before_upload(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = service.Store(str(Path(tmp)/'engine.db')); inc = incident(time.time()-1); store.save(inc)
+            inc.update(source_width=640, source_height=480, source_objects=[],
+                       evidence_people=[{'id':1,'box':[100,50,300,440],'conf':.9,'missing':['helmet']}])
             out=BytesIO(); Image.effect_noise((640,480), 60).convert('RGB').save(out, format='JPEG', quality=95)
             jpeg = out.getvalue()
             self.assertGreater(len(jpeg),65536)
@@ -166,7 +168,10 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(service,'RELAY',str(server.make_url('')).rstrip('/')):
                     await svc.capture_evidence(http,inc)
             saved=store.db.execute('SELECT jpeg,quality FROM backend_evidence').fetchone()
-            self.assertIsNotNone(saved); self.assertEqual(saved[0],jpeg); self.assertEqual(saved[1],'exact_frame')
+            self.assertIsNotNone(saved); self.assertEqual(saved[1],'exact_frame')
+            original=store.db.execute('SELECT original_jpeg FROM backend_evidence_audit').fetchone()
+            self.assertEqual(original[0],jpeg)  # every chunk preserved before annotation
+            self.assertEqual(Image.open(BytesIO(saved[0])).getexif()[270], 'SafeGuard annotated evidence v1')
             store.db.close()
     async def test_interrupted_evidence_does_not_stop_engine(self):
         with tempfile.TemporaryDirectory() as tmp:

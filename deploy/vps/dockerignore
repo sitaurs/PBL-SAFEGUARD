@@ -1,0 +1,13 @@
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/*.log
+**/*.pid
+**/.venv
+backend/tests
+backend/scripts/localpg.py
+backend/.pytest_cache
+.git
+tmp
+deploy/*access*

@@ -120,7 +120,9 @@ class CameraEngine:
             self.reset_people(t, f'model diganti {self.profile} -> {r.get("profile")}')
         self.profile = r.get('profile')
         self.last_t = t
-        self.frame_reference = {'source_frame_seq': r.get('seq'), 'source_frame_at': t}
+        self.frame_reference = {'source_frame_seq': r.get('seq'), 'source_frame_at': t,
+                                'source_width': r.get('w') or 640, 'source_height': r.get('h') or 480,
+                                'source_objects': [list(o) for o in (r.get('objects') or [])]}
         self.counts['results'] += 1
         self.times.append(t)
         self.update_mode(t)
@@ -204,8 +206,12 @@ class CameraEngine:
         viol, kinds = self.violators(t)
         inc = self.incident
         if inc is None:
-            if viol and t >= self.hold_until and self.mode not in (T.STALE, T.CRITICAL):
-                self.open_incident(t, viol, kinds)
+            # A retained temporal state is not a new observation. Never open on an
+            # empty frame, an UNKNOWN judgement, or a track only held by lost_s.
+            visible = self.evidence_people(t)
+            if visible and t >= self.hold_until and self.mode not in (T.STALE, T.CRITICAL):
+                self.open_incident(t, [p['id'] for p in visible],
+                                   {k for p in visible for k in p['missing']})
             return
         inc['violators_now'] = len(viol)
         if viol:
@@ -234,6 +240,26 @@ class CameraEngine:
             self.save(inc)
             self.event(t, 'buzzer', incident=inc['id'], cycle=inc['cycles'])
 
+    def evidence_people(self, t):
+        out = []
+        for tid, ks in self.filters.items():
+            p = self.view.get(tid)
+            if (not p or self.last_t is None or abs(p['t'] - self.last_t) > 0.001
+                    or not 0 <= t - p['t'] <= self.p['fresh_s']
+                    or p['conf'] < self.det['person_conf']):
+                continue
+            # A person cut by the left/right boundary may show only an arm or
+            # a sliver of torso. Absence of PPE is not observable in that crop.
+            width = self.frame_reference.get('source_width', 640)
+            edge = self.det['edge_px'] * width / 640
+            if p['box'][0] <= edge or width - p['box'][2] <= edge:
+                continue
+            missing = [k for k, f in ks.items()
+                       if f.state == T.VIOLATION and p['labels'].get(k) == T.MISSING]
+            if missing:
+                out.append({'id': tid, 'box': list(p['box']), 'conf': p['conf'], 'missing': missing})
+        return out
+
     def open_incident(self, t, viol, kinds):
         stamp = time.strftime('%Y%m%d%H%M%S', time.localtime(t))
         self.n += 1
@@ -241,7 +267,7 @@ class CameraEngine:
             'id': f'{self.cam}-{stamp}-{self.n}'[-32:], 'cam': self.cam, 'opened': t, 'closed': None, 'state': 'open',
             'kinds': sorted(kinds), 'max_violators': len(viol), 'violators_now': len(viol), 'cycles': 1,
             'last_alarm': t, 'muted': False, 'monitoring_lost': False, 'clear_since': None, 'reason': None,
-            'alarm_error': None, **self.frame_reference}
+            'alarm_error': None, **self.frame_reference, 'evidence_people': self.evidence_people(t)}
         self.command(t, 'start', inc)
         self.save(inc)
         self.event(t, 'incident_open', incident=inc['id'], kinds=inc['kinds'], violators=len(viol))

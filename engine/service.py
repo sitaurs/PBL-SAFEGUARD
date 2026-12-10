@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import core  # noqa: E402
 import backend_journal as journal
+import evidence
 
 RELAY = os.environ.get('ENGINE_RELAY', 'http://127.0.0.1:8081')
 PIPELINE = Path(os.environ.get('ENGINE_PIPELINE', '/opt/sgsm/pipeline.json'))
@@ -228,6 +229,7 @@ class Service:
 
     async def capture_evidence(self, http, inc):
         jpeg = None
+        original, metadata = None, None
         at, seq, quality = None, None, None
         try:
             async with http.get(RELAY + '/api/evidence/' + inc['cam'],
@@ -245,12 +247,16 @@ class Service:
                     quality = response.headers['X-Match-Quality']
                     if quality not in ('exact_frame', 'nearest_frame') or jpeg[:2] != bytes((255, 216)) or bytes((255, 217)) not in jpeg[-32:]:
                         jpeg = None
+                    if jpeg:
+                        original = jpeg
+                        jpeg, metadata = await asyncio.to_thread(evidence.prepare, inc, jpeg, seq, at, quality)
         except (ClientError, OSError, asyncio.TimeoutError, ValueError, KeyError):
-            pass
+            jpeg = None
         if shutil.disk_usage(Path(DB).resolve().parent).free < DISK_MIN_MB << 20:
             jpeg = None
         journal.capture(self.store.db, inc, jpeg, at, seq, quality,
-                        max_bytes=max(1, int(os.environ.get('ENGINE_EVIDENCE_SPOOL_MB', '256'))) << 20)
+                        max_bytes=max(1, int(os.environ.get('ENGINE_EVIDENCE_SPOOL_MB', '256'))) << 20,
+                        original_jpeg=original if jpeg else None, metadata=metadata)
 
     async def flush(self, http, ce, now):
         keep = []

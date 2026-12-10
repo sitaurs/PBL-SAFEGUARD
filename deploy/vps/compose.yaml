@@ -1,0 +1,75 @@
+name: safeguard-backend
+services:
+  api:
+    image: safeguard-backend:20261210
+    build:
+      context: .
+      dockerfile: deploy/vps/Dockerfile
+    env_file: .env
+    ports:
+    - 127.0.0.1:18000:8000
+    volumes:
+    - /var/lib/safeguard/evidence:/data/evidence
+    restart: unless-stopped
+    init: true
+    mem_limit: 384m
+    pids_limit: 100
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=5).read()
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  worker:
+    image: safeguard-backend:20261210
+    env_file: .env
+    command:
+    - python
+    - scripts/gowa_worker.py
+    volumes:
+    - /var/lib/safeguard/evidence:/data/evidence
+    profiles:
+    - whatsapp
+    restart: unless-stopped
+    init: true
+    mem_limit: 256m
+    pids_limit: 100
+    security_opt:
+    - no-new-privileges:true
+    cap_drop:
+    - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+  gowa:
+    image: ghcr.io/aldinokemal/go-whatsapp-web-multidevice:v9.10.0
+    command:
+    - rest
+    env_file: .gowa.env
+    ports:
+    - 127.0.0.1:13100:3000
+    volumes:
+    - /var/lib/safeguard/gowa/storages:/app/storages
+    - /var/lib/safeguard/gowa/statics:/app/statics
+    restart: unless-stopped
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'

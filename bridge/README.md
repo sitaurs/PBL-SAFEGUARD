@@ -10,8 +10,9 @@ Direktori ini tidak membuat backend, database pusat, akun cloud, atau sesi Whats
 2. `source_incident_uid`, `event_id`, revisi dan payload disimpan sebelum request.
    Retry/restart menggunakan identitas dan payload yang sama.
 3. JPEG terkait nomor frame diambil dari ring gateway lokal lalu disalin ke spool
-   SQLite. Frame yang sama dilabeli `exact_frame`; alternatif terdekat dilabeli
-   `nearest_frame`. Tidak ada JPEG yang cocok berarti `unavailable`.
+   SQLite. Bukti beranotasi mensyaratkan `exact_frame` dengan nomor, waktu dan
+   dimensi cocok. Frame terdekat tidak digunakan untuk menggambar kotak bukti.
+   JPEG asli serta metadata disimpan terpisah untuk audit di STB.
 4. Bridge mengirim snapshot, menunggu ACK yang cocok, lalu mengunggah bukti
    multipart dengan hash SHA-256. Tidak mengirim satu insiden per frame.
 5. Heartbeat setiap 10 detik dan preview maksimal sekali per detik per kamera
@@ -84,6 +85,12 @@ jangan mengganti UUID atau mengedit payload yang sudah diterima backend.
   bukan jaminan akurasi clock sensor.
 
 ## Pengujian lokal
+
+Perbaikan insiden menolak pemicu baru dari track lama, frame kosong, penilaian
+UNKNOWN/PRESENT, serta kandidat terpotong batas kiri/kanan. Model YOLO masih
+dapat menghasilkan false positive; anotasi bukan jaminan prediksi benar.
+Overlay live disiapkan pada bridge; status pemasangannya dijelaskan di
+[PREVIEW-OVERLAY.md](PREVIEW-OVERLAY.md).
 
 ```bash
 .venv/bin/python -m pip install -r requirements/contract-test.txt

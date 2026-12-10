@@ -1,0 +1,179 @@
+# SAFEGUARD — CONTOH HTTP, BUKAN API YANG SUDAH BERJALAN.
+# Semua host/token/identitas fiktif. Jangan menjalankan sebelum ada backend/mock.
+# Sesuaikan token, ID dan timestamp dengan fixture/test environment.
+# File evidence.jpg/preview.jpg disiapkan sendiri; bukan artefak di repo.
+@base = https://api.example.invalid
+@userToken = example-access-token
+@deviceToken = example-one-time-device-token
+@incidentId = 00000000-0000-4000-8000-000000000005
+@sourceUid = 00000000-0000-4000-8000-000000000006
+@cameraId = 00000000-0000-4000-8000-000000000004
+@evidenceId = 00000000-0000-4000-8000-000000000008
+
+### Login -> 200 Session
+POST {{base}}/api/v1/auth/login
+Content-Type: application/json
+
+{"username":"pic_lab","password":"example-only-pass-123"}
+
+### Refresh -> 200 Session, token lama dikonsumsi
+POST {{base}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{"refresh_token":"example-refresh-token"}
+
+### Kamera dengan filter area -> 200 CameraPage
+GET {{base}}/api/v1/cameras?area_id=00000000-0000-4000-8000-000000000002&limit=20
+Authorization: Bearer {{userToken}}
+
+### Daftar insiden untuk 10 Desember WIB -> 200 IncidentPage
+GET {{base}}/api/v1/incidents?from=2026-12-09T17%3A00%3A00Z&to=2026-12-10T17%3A00%3A00Z&detection_status=active&limit=20
+Authorization: Bearer {{userToken}}
+
+### Detail -> 200 Incident (lihat examples.json)
+GET {{base}}/api/v1/incidents/{{incidentId}}
+Authorization: Bearer {{userToken}}
+
+### Terima -> 200 Incident (handling accepted, detection tetap active)
+PATCH {{base}}/api/v1/incidents/{{incidentId}}/handling
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Idempotency-Key: 10000000-0000-4000-8000-000000000001
+
+{"status":"accepted","expected_version":1,"note":"Saya menerima insiden ini."}
+
+### Mulai menangani; expected_version harus dari detail terbaru, bukan diasumsikan
+PATCH {{base}}/api/v1/incidents/{{incidentId}}/handling
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Idempotency-Key: 10000000-0000-4000-8000-000000000002
+
+{"status":"in_progress","expected_version":2,"note":"Memeriksa pekerja di lokasi."}
+
+### Catatan -> 201 Note
+POST {{base}}/api/v1/incidents/{{incidentId}}/notes
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Idempotency-Key: 10000000-0000-4000-8000-000000000003
+
+{"text":"Pekerja sudah dihubungi."}
+
+### Laporan dugaan salah deteksi -> 201 FalsePositiveReport
+POST {{base}}/api/v1/incidents/{{incidentId}}/false-positive-reports
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+Idempotency-Key: 10000000-0000-4000-8000-000000000004
+
+{"reason":"Helm terlihat terpasang tetapi sebagian tertutup rak."}
+
+### Foto privat -> 200 image/jpeg; cek scope insiden sebelum file
+GET {{base}}/api/v1/evidence/{{evidenceId}}/content
+Authorization: Bearer {{userToken}}
+
+### Preview -> 200 image/jpeg, 304 jika ETag cocok dan segar, 503 jika basi
+GET {{base}}/api/v1/cameras/{{cameraId}}/preview
+Authorization: Bearer {{userToken}}
+
+### Status pengiriman -> 200 NotificationPage (accepted bukan delivered)
+GET {{base}}/api/v1/incidents/{{incidentId}}/notifications
+Authorization: Bearer {{userToken}}
+
+### STB heartbeat -> 200 HeartbeatAck
+POST {{base}}/edge/v1/heartbeat
+Authorization: Bearer {{deviceToken}}
+Content-Type: application/json
+
+{
+  "request_id":"00000000-0000-4000-8000-000000000014",
+  "status_revision":125,
+  "sent_at":"2026-12-10T03:00:00Z",
+  "cameras":[{
+    "source_camera_id":"cam-3",
+    "connectivity":"online",
+    "monitoring":"running",
+    "observed_at":"2026-12-10T03:00:00Z",
+    "last_frame_at":"2026-12-10T03:00:00Z",
+    "fps":14.8
+  }]
+}
+
+### STB insiden terkonfirmasi -> 200 IngestAck; ulang persis body ini untuk uji dedup
+POST {{base}}/edge/v1/incidents
+Authorization: Bearer {{deviceToken}}
+Content-Type: application/json
+
+{
+  "event_id":"00000000-0000-4000-8000-000000000007",
+  "source_incident_uid":"00000000-0000-4000-8000-000000000006",
+  "source_incident_id":"cam-3-20261210100000-1",
+  "source_revision":1,
+  "source_camera_id":"cam-3",
+  "confirmed_at":"2026-12-10T03:00:00Z",
+  "occurred_at":"2026-12-10T03:00:00Z",
+  "detection_status":"active",
+  "monitoring_status":"ok",
+  "ended_at":null,
+  "end_reason":null,
+  "kinds":["helmet"],
+  "max_violators":1,
+  "evidence_expectation":"pending"
+}
+
+### Bukti: kirim sesudah incident ACK. Ganti sha256 dengan hash bytes evidence.jpg.
+# multipart source_frame_seq opsional; jangan mengklaim exact_frame bila hanya foto terdekat.
+POST {{base}}/edge/v1/incidents/{{sourceUid}}/evidence
+Authorization: Bearer {{deviceToken}}
+Content-Type: multipart/form-data; boundary=SafeGuardBoundary
+
+--SafeGuardBoundary
+Content-Disposition: form-data; name="evidence_id"
+
+00000000-0000-4000-8000-000000000008
+--SafeGuardBoundary
+Content-Disposition: form-data; name="captured_at"
+
+2026-12-10T03:00:00Z
+--SafeGuardBoundary
+Content-Disposition: form-data; name="sha256"
+
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+--SafeGuardBoundary
+Content-Disposition: form-data; name="match_quality"
+
+nearest_frame
+--SafeGuardBoundary
+Content-Disposition: form-data; name="source_frame_seq"
+
+125
+--SafeGuardBoundary
+Content-Disposition: form-data; name="file"; filename="evidence.jpg"
+Content-Type: image/jpeg
+
+< ./evidence.jpg
+--SafeGuardBoundary--
+
+### Pembaruan ended; ID insiden sama, event_id baru, revision meningkat
+POST {{base}}/edge/v1/incidents
+Authorization: Bearer {{deviceToken}}
+Content-Type: application/json
+
+{
+  "event_id":"10000000-0000-4000-8000-000000000005",
+  "source_incident_uid":"00000000-0000-4000-8000-000000000006",
+  "source_incident_id":"cam-3-20261210100000-1",
+  "source_revision":2,
+  "source_camera_id":"cam-3",
+  "confirmed_at":"2026-12-10T03:00:00Z",
+  "occurred_at":"2026-12-10T03:01:00Z",
+  "detection_status":"ended",
+  "monitoring_status":"ok",
+  "ended_at":"2026-12-10T03:01:00Z",
+  "end_reason":"recovered",
+  "kinds":["helmet"],
+  "max_violators":1,
+  "evidence_expectation":"pending"
+}
+
+### Rekap -> 200 Report
+GET {{base}}/api/v1/reports/incidents?from=2026-12-09T17%3A00%3A00Z&to=2026-12-10T17%3A00%3A00Z&timezone=Asia%2FJakarta
+Authorization: Bearer {{userToken}}

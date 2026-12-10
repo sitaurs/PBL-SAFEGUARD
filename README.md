@@ -39,6 +39,7 @@ tetap memakai frame yang diterima gateway.
 | [`stb-monitor/`](stb-monitor/) | Layanan status/layout OLED di STB serta firmware monitor ESP32 dan NodeMCU ESP8266. |
 | [`mobile/android/`](mobile/android/) | Aplikasi Android Java yang memakai API backend untuk login, kamera, foto, insiden, penanganan, rekap dan administrasi. |
 | [`bridge/`](bridge/) | Penghubung HTTPS STB ke backend, jurnal SQLite, antrean retry, bukti JPEG dan preview. |
+| [`backend/`](backend/) | API FastAPI/PostgreSQL, login/role/area, insiden, bukti, penanganan PIC dan worker GOWA. |
 | [`contracts/backend-v1/`](contracts/backend-v1/) | Kontrak OpenAPI draft yang diberikan tim serta catatan integrasi. |
 | [`models/`](models/) | Empat bobot model `.pt`, keterangan profil, dan checksum. |
 | [`tools/`](tools/) | Konfigurasi USB, OTA, pencatat FPS, simulator kamera, dan alat pengembangan. |
@@ -84,8 +85,9 @@ tetap memakai frame yang diterima gateway.
   Data operasional berasal dari API; tidak ada login lokal atau mode data simulasi.
 
 Klien Android dan bridge STB mengikuti kontrak backend versi `0.1.0-draft`.
-Backend aplikasi dan worker **GOWA/WhatsApp** dikerjakan terpisah oleh tim.
-Kode penghubung sudah tersedia; koneksi operasional memerlukan backend yang
+Backend aplikasi dan worker **GOWA/WhatsApp** tersedia di [backend/](backend/README.md),
+dengan konfigurasi container di [deploy/vps/](deploy/vps/DEPLOYMENT.txt).
+Koneksi operasional memerlukan backend yang
 berjalan, registry, akun, serta device token gateway yang sebenarnya.
 Rencana lama tidak selalu menggambarkan fitur yang sudah berjalan.
 
