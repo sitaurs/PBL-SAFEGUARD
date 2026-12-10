@@ -1,0 +1,12 @@
+# Install CPU torch/torchvision and --no-deps ultralytics==8.4.55 separately
+# as documented in docs/SETUP.md; this avoids the GUI OpenCV dependency.
+-r stb.txt
+ultralytics-thop
+numpy
+opencv-python-headless
+pyyaml
+requests
+scipy
+psutil
+polars
+openvino

@@ -1,0 +1,14 @@
+[Unit]
+Description=Flint ESP32-S3-CAM -> sbx WebSocket relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/relay/relay.env
+ExecStart=/usr/bin/python3 /opt/relay/relay.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

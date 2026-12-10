@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeGuard APD · Live</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>SafeGuard APD · Live</h1>
+  <span id="link" class="badge">Menghubungkan…</span>
+  <span id="server" class="server"></span>
+  <a href="/logout" class="logout">Keluar</a>
+</header>
+<p class="legend">
+  <span class="key ok"></span>APD lengkap
+  <span class="key no_helmet"></span>Tanpa helm
+  <span class="key no_vest"></span>Tanpa rompi
+  <span class="key no_apd"></span>Tanpa helm &amp; rompi
+  <span class="key helmet"></span>kotak helm
+  <span class="key vest"></span>kotak rompi
+</p>
+<main id="cams"><p id="empty">Belum ada kamera yang terhubung.</p></main>
+
+<template id="cam-template">
+  <section class="cam">
+    <div class="cam-head">
+      <span class="dot"></span>
+      <h2></h2>
+      <span class="summary"></span>
+    </div>
+    <div class="view">
+      <canvas width="640" height="480"></canvas>
+      <div class="overlay">Kamera offline</div>
+    </div>
+    <dl class="stats"></dl>
+    <form class="controls">
+      <label>Mode
+        <select name="mode"><option value="auto">Auto</option><option value="manual">Manual</option></select>
+      </label>
+      <label><span class="fps-label">FPS maks.</span>
+        <input name="fps" type="number" min="1" max="20" step="0.5" required>
+      </label>
+      <label>Resolusi
+        <select name="framesize">
+          <option value="QVGA">QVGA 320×240</option>
+          <option value="VGA">VGA 640×480</option>
+          <option value="SVGA">SVGA 800×600</option>
+        </select>
+      </label>
+      <label title="Angka kecil = gambar lebih tajam, ukuran frame lebih besar">Kualitas JPEG
+        <input name="quality" type="number" min="6" max="40" step="1" required>
+      </label>
+      <button type="submit">Terapkan</button>
+    </form>
+  </section>
+</template>
+<script src="/static/app.js"></script>
+</body>
+</html>

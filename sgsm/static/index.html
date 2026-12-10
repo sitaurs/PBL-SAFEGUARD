@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SGSM · SafeGuard Management System</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app" id="app" hidden>
+    <aside id="side">
+      <div class="brand"><b>SGSM</b><span>SafeGuard Management</span></div>
+      <nav id="nav">
+        <div class="group">Pantau</div>
+        <a href="#ringkasan" data-p="ringkasan"><i>▦</i>Ringkasan</a>
+        <a href="#insiden" data-p="insiden"><i>⚠</i>Insiden &amp; APD</a>
+        <a href="#kamera" data-p="kamera"><i>◉</i>Kamera &amp; jalur frame</a>
+        <a href="#preview" data-p="preview"><i>▻</i>Preview live STB</a>
+        <a href="#jaringan" data-p="jaringan"><i>⇅</i>Jaringan</a>
+        <a href="#statistik" data-p="statistik"><i>∿</i>Statistik</a>
+        <div class="group">Kelola</div>
+        <a href="#node" data-p="node"><i>⚙</i>Node</a>
+        <a href="#inferensi" data-p="inferensi"><i>◈</i>Inferensi &amp; model</a>
+        <a href="#pemrosesan" data-p="pemrosesan"><i>⧉</i>Pre &amp; post-processing</a>
+        <a href="#oled" data-p="oled"><i>▭</i>OLED STB</a>
+        <a href="#stb" data-p="stb"><i>▤</i>STB &amp; service</a>
+        <div class="group">Sistem</div>
+        <a href="#audit" data-p="audit"><i>☰</i>Audit</a>
+        <a href="#akun" data-p="akun"><i>☺</i>Akun</a>
+      </nav>
+      <div class="side-foot" id="side-foot"></div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="icon" id="menu-btn" aria-label="menu">☰</button>
+        <div id="sys-state" class="sys-state"></div>
+        <div id="alarm-banner" class="alarm-banner" hidden></div>
+        <div class="spacer"></div>
+        <div id="live-ind" class="live-ind"></div>
+        <div id="who" class="who"></div>
+      </header>
+      <main id="view"></main>
+    </div>
+  </div>
+  <div id="login" class="login-wrap" hidden></div>
+  <dialog id="dialog"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

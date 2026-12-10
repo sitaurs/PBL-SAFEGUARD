@@ -1,0 +1,18 @@
+{
+  "best.pt": {
+    "bytes": 6232490,
+    "sha256": "f26aae997a5cadfe49fdce9bc18f6258ed8b9e14185d383c3dca917550194a37"
+  },
+  "v1.pt": {
+    "bytes": 19187546,
+    "sha256": "ef48a4b7cf359e450634a7a76040927cca933abb9ee8c6b2cdb45dd1d8eb3a55"
+  },
+  "v3.pt": {
+    "bytes": 19199834,
+    "sha256": "122704490f8bb150f3a3257fba83a4b716ca5b9abfe0bd4072316f676a716595"
+  },
+  "yolov8n.pt": {
+    "bytes": 6549796,
+    "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36"
+  }
+}

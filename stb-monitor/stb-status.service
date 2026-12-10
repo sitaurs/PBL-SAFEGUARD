@@ -1,0 +1,16 @@
+[Unit]
+Description=STB status JSON for the ESP32 OLED monitor (STB-CAM Wi-Fi only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=STATUS_BIND=10.42.0.1
+Environment=STATUS_PORT=8090
+ExecStart=/usr/bin/python3 /opt/stb-monitor/stb_status.py
+# Binding fails until the STB-CAM access point is up; keep retrying.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

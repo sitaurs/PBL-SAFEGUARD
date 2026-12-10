@@ -1,0 +1,13 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Edge Gateway announcement for firmware 2.x node discovery (_safeguard._tcp).
+     Install: cp relay/safeguard.service.xml /etc/avahi/services/safeguard.service -->
+<service-group>
+  <name replace-wildcards="yes">SafeGuard Edge Gateway %h</name>
+  <service>
+    <type>_safeguard._tcp</type>
+    <port>8081</port>
+    <txt-record>path=/ws/camera</txt-record>
+    <txt-record>proto=2</txt-record>
+  </service>
+</service-group>

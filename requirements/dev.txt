@@ -1,0 +1,3 @@
+-r stb.txt
+pyserial
+playwright

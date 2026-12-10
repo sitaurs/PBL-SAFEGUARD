@@ -1,0 +1,43 @@
+REKAM FPS KAMERA ESP32
+
+Tidak perlu memasang paket Python tambahan. Script tidak mengubah Wi-Fi,
+firmware, resolusi, atau kualitas kamera. Yang direkam adalah statistik FPS,
+bukan video.
+
+1. Sambungkan Wi-Fi laptop ke CAM2-TEST sendiri.
+2. Hentikan/Stop Stream di semua browser dan HP yang membuka kamera.
+3. Jalankan di terminal:
+
+   python3 ~/Downloads/rekam_fps.py
+
+Default: 3 menit, IP 192.168.4.1, port stream 81, /stream.
+Durasi dimulai setelah koneksi HTTP stream berhasil dibuka.
+
+Contoh lima menit:
+
+   python3 ~/Downloads/rekam_fps.py --menit 5
+
+Contoh IP kamera lain:
+
+   python3 ~/Downloads/rekam_fps.py --ip 192.168.2.102 --menit 3
+
+Berhenti lebih awal: Ctrl+C. Data dan ringkasan tetap disimpan.
+
+HASIL
+Folder otomatis: ~/Downloads/hasil_fps/<tanggal-jam>/
+
+- fps.csv           : FPS setiap 1 detik, rata-rata kumulatif, jumlah frame,
+                      ukuran JPEG, jeda antarframe, koneksi, dan error.
+- ringkasan.txt     : Ringkasan yang mudah dibaca.
+- ringkasan.json    : Ringkasan terstruktur.
+- kejadian.jsonl    : Awal/akhir uji, resolusi aktual, putus-sambung dan error.
+
+Terminal menampilkan perkembangan sekitar setiap lima detik.
+Waktu macet dan waktu menyambung ulang tetap dihitung dalam rata-rata FPS.
+Rata-rata = jumlah JPEG lengkap diterima / durasi pengukuran.
+Rentang min/max adalah FPS per interval CSV (default 1 detik), bukan FPS sensor.
+Pemeriksaan penanda JPEG bukan pemeriksaan decoding gambar lengkap.
+
+Jika koneksi gagal sebelum uji, pastikan Wi-Fi/IP benar dan tidak ada stream
+lain yang berjalan. Tidak ada perubahan sambungan Wi-Fi otomatis, sehingga
+sesudah uji kamu perlu kembali ke Wi-Fi internet secara manual jika diinginkan.

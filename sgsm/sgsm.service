@@ -1,0 +1,15 @@
+[Unit]
+Description=SGSM - SafeGuard Management System (developer console)
+After=network-online.target flint-relay.service
+Wants=network-online.target
+[Service]
+Type=simple
+WorkingDirectory=/opt/sgsm
+EnvironmentFile=/opt/sgsm/sgsm.env
+ExecStart=/usr/bin/python3 /opt/sgsm/app.py
+RuntimeDirectory=sgsm
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

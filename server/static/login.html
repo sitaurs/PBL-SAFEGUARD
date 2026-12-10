@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Masuk · SafeGuard APD Live</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="login">
+<form method="post" action="/login" class="login-box">
+  <h1>SafeGuard APD · Live</h1>
+  <p>Deteksi APD realtime dari kamera ESP32-S3.</p>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <p class="error" id="error" hidden>Password salah.</p>
+  <button type="submit">Masuk</button>
+</form>
+<script>
+  if (new URLSearchParams(location.search).has('gagal')) document.getElementById('error').hidden = false;
+</script>
+</body>
+</html>

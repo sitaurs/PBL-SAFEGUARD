@@ -1,0 +1,3 @@
+# Gateway, decision engine and SGSM; Python 3.10+.
+aiohttp
+Pillow

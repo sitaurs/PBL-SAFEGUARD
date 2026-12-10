@@ -1,0 +1,76 @@
+{
+ "_comment": "apd-stream-3cam (published 2026-11-26) + frame code reader: the relay draws a Code 39 label (F/R/N + 8 digits, see relay/publisher.py) in a 48 px strip below the 640x480 picture; the model still sees the whole 640x528 frame (camera picture coordinates unchanged).",
+ "specification": {
+  "version": "1.0",
+  "inputs": [
+   {
+    "type": "WorkflowImage",
+    "name": "image"
+   }
+  ],
+  "steps": [
+   {
+    "type": "roboflow_core/roboflow_object_detection_model@v3",
+    "name": "model",
+    "images": "$inputs.image",
+    "model_id": "pbl26-mralb/3",
+    "confidence_mode": "custom",
+    "custom_confidence": 0.35,
+    "iou_threshold": 0.5,
+    "max_detections": 100,
+    "class_agnostic_nms": false
+   },
+   {
+    "type": "roboflow_core/trackers_bytetrack@v1",
+    "name": "tracker",
+    "image": "$inputs.image",
+    "detections": "$steps.model.predictions",
+    "minimum_iou_threshold": 0.1
+   },
+   {
+    "type": "roboflow_core/bounding_box_visualization@v1",
+    "name": "boxes",
+    "image": "$inputs.image",
+    "predictions": "$steps.tracker.tracked_detections"
+   },
+   {
+    "type": "roboflow_core/label_visualization@v2",
+    "name": "labels",
+    "image": "$steps.boxes.image",
+    "predictions": "$steps.tracker.tracked_detections",
+    "text": "Class and Confidence"
+   },
+   {
+    "type": "roboflow_core/absolute_static_crop@v1",
+    "name": "code_strip",
+    "images": "$inputs.image",
+    "x_center": 320,
+    "y_center": 504,
+    "width": 640,
+    "height": 48
+   },
+   {
+    "type": "roboflow_core/barcode_detector@v1",
+    "name": "frame_code",
+    "images": "$steps.code_strip.crops"
+   }
+  ],
+  "outputs": [
+   {
+    "type": "JsonField",
+    "name": "predictions",
+    "selector": "$steps.tracker.tracked_detections"
+   },
+   {
+    "type": "JsonField",
+    "name": "annotated",
+    "selector": "$steps.labels.image"
+   },
+   {
+    "type": "JsonField",
+    "name": "frame_code",
+    "selector": "$steps.frame_code.predictions"
+   }
+  ]
+ }
+}

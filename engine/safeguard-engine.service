@@ -1,0 +1,15 @@
+[Unit]
+Description=SafeGuard decision engine (APD incidents and buzzer)
+After=network-online.target flint-relay.service
+Wants=flint-relay.service
+[Service]
+Type=simple
+WorkingDirectory=/opt/engine
+Environment=ENGINE_PIPELINE=/opt/sgsm/pipeline.json
+Environment=ENGINE_ALARMS=1
+ExecStart=/usr/bin/python3 /opt/engine/service.py
+Restart=always
+RestartSec=3
+Nice=5
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+# Optional: only for the existing wiring / slide-generation utilities.
+Pillow
+lxml
+python-pptx
