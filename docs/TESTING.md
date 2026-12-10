@@ -45,3 +45,21 @@ Rekaman hasil deteksi berisi timestamp, objek dan label; log FPS saja tidak cuku
 untuk menunjukkan pengaruh filter APD. Grafik sebelum/sesudah dari data deteksi
 lapangan belum disertakan karena rekaman yang sesuai belum tersedia lokal.
 Tandai simulasi sebagai simulasi saat dipakai dalam laporan/demo.
+
+## Latensi viewer sandbox
+
+Viewer `/ws/view?flow=ack` menunggu konfirmasi browser setelah decode/tampil,
+menyimpan paling banyak satu frame belum dikonfirmasi dan satu pengganti terbaru
+per kamera. Inferensi tetap mengolah frame secara terpisah. Tab yang disembunyikan
+menutup koneksi preview; ketika dibuka lagi, koneksi baru meminta frame terbaru.
+Frame lebih tua dari lima detik (dengan toleransi ketidakpastian clock jaringan)
+tidak digambar. Usia yang ditampilkan dihitung sejak penerimaan server, bukan
+sejak eksposur sensor.
+
+    .venv/bin/python server/viewer_selftest.py
+    node --check server/static/app.js
+
+Tes mencakup browser lambat, lompatan langsung ke frame terbaru, ACK yang salah
+atau terlambat, serta kamera lain yang tetap berjalan. Tes ini juga dijalankan
+oleh `tools/check_project.py`. Setelah pembaruan viewer, muat ulang halaman agar
+JavaScript menggunakan protokol ACK. Klien lama tetap bisa tersambung.

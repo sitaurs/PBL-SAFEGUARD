@@ -201,8 +201,9 @@ class Viewer:
     """One browser. A single task writes to its socket and keeps only the
     newest frame per camera (and the newest status) when the browser is slow."""
 
-    def __init__(self, ws):
+    def __init__(self, ws, require_ack=False):
         self.ws, self.frames, self.status_text, self.wake = ws, {}, None, asyncio.Event()
+        self.require_ack, self.awaiting = require_ack, {}
 
     def push(self, cam_id, packet):
         self.frames[cam_id] = packet
@@ -212,6 +213,11 @@ class Viewer:
         self.status_text = text
         self.wake.set()
 
+    def acknowledge(self, camera, seq):
+        if isinstance(camera, str) and type(seq) is int and self.awaiting.get(camera) == seq:
+            self.awaiting.pop(camera)
+            self.wake.set()
+
     async def run(self):
         try:
             while not self.ws.closed:
@@ -220,8 +226,16 @@ class Viewer:
                 if self.status_text is not None:
                     text, self.status_text = self.status_text, None
                     await self.ws.send_str(text)
-                frames, self.frames = self.frames, {}
-                for packet in frames.values():
+                # A successful socket write is not proof the browser displayed it:
+                # TLS/proxies can buffer many seconds. Keep one unacknowledged
+                # frame per camera and replace its pending successor with the latest.
+                for camera in list(self.frames):
+                    if self.require_ack and camera in self.awaiting:
+                        continue
+                    packet = self.frames.pop(camera)
+                    if self.require_ack:
+                        size = struct.unpack_from('<I', packet)[0]
+                        self.awaiting[camera] = json.loads(packet[4:4+size])['seq']
                     await self.ws.send_bytes(packet)
         except (ConnectionResetError, RuntimeError):
             pass
@@ -430,6 +444,7 @@ class Hub:
         cam.summary = apd.summary(people)
         meta = json.dumps({'type': 'frame', 'camera': cam.id, 'seq': frame['seq'], 'w': result['w'],
                            'h': result['h'], 'people': people, 'ppe': result['ppe'], 'summary': cam.summary,
+                           'received_at_ms': round((time.time() - latency) * 1000),
                            'latency_ms': round(latency * 1000), 'infer_ms': result['ms']}).encode()
         cam.last_packet = struct.pack('<I', len(meta)) + meta + frame['jpeg']
         for viewer in list(self.viewers):
@@ -569,6 +584,7 @@ class Hub:
         return {
             'type': 'status',
             'server': {
+                'time_ms': round(time.time() * 1000),
                 'uptime_s': round(now - self.started), 'workers': WORKERS, 'threads': THREADS,
                 'pool_ready': self.pool_ready, 'pool_error': self.pool_error, 'cpu_busy_pct': self.cpu_busy,
                 'infer_ms_p50': round(percentile(service, 50) * 1000) if service else None,
@@ -637,7 +653,7 @@ async def api_status(request):
     hub = request.app['hub']
     if not hub.authed(request):
         raise web.HTTPUnauthorized()
-    return web.json_response(hub.status())
+    return web.json_response(hub.status(), headers={'Cache-Control': 'no-store'})
 
 
 async def health(request):
@@ -812,7 +828,7 @@ async def view_ws(request):
         raise web.HTTPUnauthorized()
     ws = web.WebSocketResponse(heartbeat=20, compress=False)  # JPEG does not compress
     await ws.prepare(request)
-    viewer = Viewer(ws)
+    viewer = Viewer(ws, require_ack=request.query.get('flow') == 'ack')
     hub.viewers.add(viewer)
     task = asyncio.get_running_loop().create_task(viewer.run())
     try:
@@ -828,6 +844,8 @@ async def view_ws(request):
                     continue
                 if message.get('type') == 'config':
                     await hub.apply_command(message)
+                elif message.get('type') == 'frame_ack':
+                    viewer.acknowledge(message.get('camera'), message.get('seq'))
     finally:
         hub.viewers.discard(viewer)
         task.cancel()

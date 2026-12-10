@@ -11,6 +11,10 @@ const linkEl = document.getElementById('link');
 const serverEl = document.getElementById('server');
 let socket = null;
 let retryMs = 1000;
+let reconnectTimer = null;
+let connecting = false;
+let clockOffset = 0;
+let clockUncertainty = 0;
 
 const fmt = (value, digits = 0) => (value == null ? '–' : Number(value).toFixed(digits));
 
@@ -25,7 +29,7 @@ function card(id) {
     id, node, canvas: node.querySelector('canvas'), stats: node.querySelector('.stats'),
     summary: node.querySelector('.summary'), form: node.querySelector('form'),
     fpsLabel: node.querySelector('.fps-label'), frames: [], frameAt: 0, next: null, busy: false,
-    dirty: false, cam: null,
+    dirty: false, cam: null, ageMs: null,
   };
   c.ctx = c.canvas.getContext('2d');
   c.form.addEventListener('input', () => { c.dirty = true; });
@@ -48,13 +52,15 @@ function card(id) {
   return c;
 }
 
-function onFrame(buffer) {
+function frameAge(meta) {
+  return Date.now() + clockOffset - meta.received_at_ms;
+}
+
+function onFrame(buffer, ws) {
   const length = new DataView(buffer).getUint32(0, true);
   const meta = JSON.parse(decoder.decode(new Uint8Array(buffer, 4, length)));
   const c = card(meta.camera);
-  c.next = { meta, jpeg: new Uint8Array(buffer, 4 + length) };
-  c.frameAt = performance.now();
-  c.frames.push(c.frameAt);
+  c.next = { meta, jpeg: new Uint8Array(buffer, 4 + length), ws };
   if (!c.busy) {
     c.busy = true;
     drawLoop(c);
@@ -63,14 +69,25 @@ function onFrame(buffer) {
 
 async function drawLoop(c) {
   while (c.next) {  // newest frame wins while a decode is in progress
-    const { meta, jpeg } = c.next;
+    const { meta, jpeg, ws } = c.next;
     c.next = null;
     try {
+      if (ws !== socket || document.hidden || frameAge(meta) > 5000 + clockUncertainty) continue;
       const bitmap = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }));
-      paint(c, meta, bitmap);
+      if (ws === socket && !document.hidden && frameAge(meta) <= 5000 + clockUncertainty) {
+        paint(c, meta, bitmap);
+        c.frameAt = performance.now();
+        c.frames.push(c.frameAt);
+        c.ageMs = Math.max(0, frameAge(meta));
+      }
       bitmap.close();
     } catch (error) {
       console.warn('frame decode failed', error);
+    } finally {
+      // ACK after decode/paint (or intentional stale-frame discard), not arrival.
+      if (ws === socket && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'frame_ack', camera: meta.camera, seq: meta.seq }));
+      }
     }
   }
   c.busy = false;
@@ -145,6 +162,7 @@ function updateCard(cam) {
     ['Dikirim ESP', e.fps != null ? `${fmt(e.fps, 1)} fps · kirim ${fmt(e.send_ms)} ms/frame · lewati ${e.skipped ?? 0}` : '–'],
     ['Diterima', `${fmt(w.rx_fps, 1)} fps · ${fmt(w.frame_kb, 1)} KB/frame`],
     ['Dideteksi', `${fmt(w.done_fps, 1)} fps · tampil di sini ${fmt(shownFps(c), 1)} fps`],
+    ['Usia frame saat tampil', c.ageMs == null ? 'Menunggu frame terbaru' : `±${fmt(c.ageMs)} ms dari penerimaan server`],
     ['Latensi server', w.latency_ms_p50 != null ? `p50 ${w.latency_ms_p50} ms · p95 ${w.latency_ms_p95} ms` : '–'],
     ['Dibuang server', `${fmt(w.drop_pct, 1)}% (4 detik terakhir)`],
     ['Perangkat', device || '–'],
@@ -156,6 +174,7 @@ function updateCard(cam) {
     dd.textContent = value;
     return [dt, dd];
   }));
+  c.node.querySelector('.overlay').textContent = cam.online ? 'Menunggu frame terbaru…' : 'Kamera offline';
   if (!c.dirty && !c.form.contains(document.activeElement)) {
     const f = c.form;
     f.mode.value = cam.mode;
@@ -171,8 +190,36 @@ setInterval(() => {
   for (const c of cards.values()) c.node.classList.toggle('fresh', now - c.frameAt < 4000);
 }, 1000);
 
-function connect() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/view`);
+function reconnect() {
+  if (document.hidden) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(connect, retryMs);
+  retryMs = Math.min(retryMs * 2, 10000);
+}
+
+async function connect() {
+  if (document.hidden || connecting || socket) return;
+  connecting = true;
+  let status;
+  try {
+    const start = Date.now();
+    const answer = await fetch('/api/status', { cache: 'no-store' });
+    if (answer.status === 401) { location.href = '/'; return; }
+    if (!answer.ok) throw new Error('status unavailable');
+    status = await answer.json();
+    if (!Number.isFinite(status.server.time_ms)) throw new Error('viewer server requires update');
+    const end = Date.now();
+    clockOffset = status.server.time_ms - (start + end) / 2;
+    clockUncertainty = (end - start) / 2;
+    onStatus(status);
+  } catch (error) {
+    connecting = false;
+    reconnect();
+    return;
+  }
+  connecting = false;
+  if (document.hidden) return;
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/view?flow=ack`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
     linkEl.textContent = 'Terhubung';
@@ -181,21 +228,24 @@ function connect() {
   };
   ws.onmessage = (event) => {
     if (typeof event.data === 'string') onStatus(JSON.parse(event.data));
-    else onFrame(event.data);
+    else onFrame(event.data, ws);
   };
-  ws.onclose = async () => {
+  ws.onclose = () => {
+    if (socket !== ws) return;
     socket = null;
     linkEl.textContent = 'Terputus, menyambung ulang…';
     linkEl.classList.remove('on');
-    const answer = await fetch('/api/status', { cache: 'no-store' }).catch(() => null);
-    if (answer && answer.status === 401) {
-      location.href = '/';
-      return;
-    }
-    setTimeout(connect, retryMs);
-    retryMs = Math.min(retryMs * 2, 10000);
+    reconnect();
   };
   socket = ws;
 }
+
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(reconnectTimer);
+  if (document.hidden) {
+    for (const c of cards.values()) c.next = null;
+    if (socket) socket.close(1000, 'hidden');
+  } else connect();
+});
 
 connect();

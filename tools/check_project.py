@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPONENTS = ('engine', 'relay', 'sgsm', 'server', 'stb-monitor', 'tools',
               'bench', 'diagnostics', 'bridge', 'deploy')
 TESTS = ('engine/temporal_selftest.py', 'engine/engine_selftest.py',
+         'server/viewer_selftest.py',
          'relay/preview_selftest.py', 'relay/enhance_selftest.py',
          'sgsm/selftest.py')
 
