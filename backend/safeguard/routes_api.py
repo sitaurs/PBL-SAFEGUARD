@@ -5,7 +5,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Header, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import RedirectResponse, Response
 from pydantic import AwareDatetime
 from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session
@@ -328,6 +328,9 @@ def evidence_content(evidence_id: uuid.UUID, ctx: Ctx = Depends(ANY), db: Sessio
     inc = db.get(m.Incident, ev.incident_id)
     scoped(ctx, inc.area_id)  # checked before touching storage
     try:
+        signed = storage().signed_get(ev.storage_key,get_settings().storage_url_ttl_s)
+        if signed:
+            return RedirectResponse(signed,status_code=307,headers={'Cache-Control':'private, no-store'})
         data = storage().get(ev.storage_key)
     except StorageError:
         raise unavailable() from None

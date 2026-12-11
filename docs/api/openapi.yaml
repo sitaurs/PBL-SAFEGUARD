@@ -1074,6 +1074,21 @@ paths:
               schema:
                 type: string
                 format: binary
+        '307':
+          description: >-
+            When private S3-compatible storage is enabled, redirects to a short-lived HTTPS signed URL.
+            The API authorizes the user and incident area before returning this URL. The object remains private;
+            URL expiration does not delete the evidence.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+            Cache-Control:
+              schema:
+                type: string
+              example: private, no-store
         '400':
           $ref: '#/components/responses/400'
         '401':

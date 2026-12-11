@@ -216,10 +216,24 @@ public final class ApiClient {
         } finally { vault.clear(); }
     }
     public void clearLocalSession() throws IOException { vault.clear(); }
+    private Response pictureResponse(String path,String etag) throws IOException {
+        Response response=authorized("GET",path,null,null,null,etag,true);
+        if(response.code()!=307)return response;
+        String location=response.header("Location");response.close();
+        if(location==null)throw new IOException("URL foto sementara tidak tersedia.");
+        HttpUrl target;
+        try {target=HttpUrl.get(location);}catch(IllegalArgumentException ex){throw new IOException("URL foto sementara tidak valid.");}
+        if(!target.isHttps()||target.port()!=443||!target.username().isEmpty()||!target.password().isEmpty()||
+                target.query()==null||target.fragment()!=null||target.host().endsWith(".invalid"))
+            throw new IOException("URL foto sementara tidak aman.");
+        Request request=new Request.Builder().url(target).header("Accept","image/jpeg").tag("safeguard-image").build();
+        return http.newBuilder().followRedirects(true).followSslRedirects(false).retryOnConnectionFailure(true)
+                .build().newCall(request).execute();
+    }
     public Picture picture(String path,Picture cached,boolean preview) throws IOException {
         if(!path.matches("/api/v1/(cameras/[0-9a-fA-F-]{36}/preview|evidence/[0-9a-fA-F-]{36}/content)"))
             throw new IOException("Jalur gambar tidak diizinkan.");
-        try(Response r=authorized("GET",path,null,null,null,cached==null?null:cached.etag,true)) {
+        try(Response r=pictureResponse(path,cached==null?null:cached.etag)) {
             if(r.code()==304) {
                 if(cached==null||!preview)throw new IOException("Gambar tersimpan tidak tersedia.");
                 long age=System.currentTimeMillis()-cached.capturedAt;

@@ -1,12 +1,4 @@
-"""Private evidence storage adapter.
-
-LIMITATION: only a filesystem adapter (LocalStorage) exists. Evidence is exactly as durable as the directory
-SG_STORAGE_DIR points to. A directory inside the sbx sandbox filesystem is lost when the sandbox is deleted or
-recreated; it survives only on a mount whose persistence has been proven for that provider. No object-storage
-adapter (S3/GCS/...) is implemented and no provider has been chosen, so "survives sbx recreate" is NOT
-established until an external mount/adapter is configured and tested.
-A provider adapter must implement put (write-once), get and check with the same semantics.
-"""
+"""Private evidence storage adapters. S3-compatible storage is optional until configured."""
 import os
 import tempfile
 from functools import lru_cache
@@ -67,6 +59,9 @@ class LocalStorage:
         except OSError:
             return False
 
+    def signed_get(self, key: str, expires: int):
+        return None
+
 
 class HttpsStorage:
     def __init__(self, url, token):
@@ -96,11 +91,87 @@ class HttpsStorage:
         try:return self.request('GET','health')==b'ok'
         except StorageError:return False
 
+    def signed_get(self, key: str, expires: int):
+        return None
+
+
+class S3Storage:
+    """Private S3-compatible object storage (for example, DigitalOcean Spaces)."""
+    def __init__(self, bucket, region, endpoint, access_key, secret_key):
+        from urllib.parse import urlsplit
+        from botocore.config import Config
+        u=urlsplit(endpoint)
+        if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment or u.path not in ('','/'):
+            raise StorageError('invalid S3 endpoint')
+        try:
+            import boto3
+            self.client=boto3.client('s3',endpoint_url=endpoint.rstrip('/'),region_name=region,
+                aws_access_key_id=access_key,aws_secret_access_key=secret_key,
+                config=Config(signature_version='s3v4',s3={'addressing_style':'virtual'},connect_timeout=3,read_timeout=8,
+                              retries={'max_attempts':2,'mode':'standard'}))
+        except Exception:
+            raise StorageError('S3 client unavailable') from None
+        self.bucket=bucket
+
+    @staticmethod
+    def _validate(key):
+        import re
+        if not re.fullmatch(r'evidence/[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg',key):
+            raise StorageError('bad key')
+
+    @staticmethod
+    def _missing(error):
+        response=getattr(error,'response',{}) or {}
+        code=(response.get('Error') or {}).get('Code','')
+        return code in ('404','NoSuchKey','NotFound')
+
+    def put(self,key: str,data: bytes):
+        from botocore.exceptions import ClientError
+        self._validate(key);digest=__import__('hashlib').sha256(data).hexdigest()
+        try:
+            try:
+                head=self.client.head_object(Bucket=self.bucket,Key=key)
+            except ClientError as error:
+                if not self._missing(error):raise
+                self.client.put_object(Bucket=self.bucket,Key=key,Body=data,ContentType='image/jpeg',
+                                       Metadata={'sha256':digest},CacheControl='private, no-store')
+                return
+            if head.get('Metadata',{}).get('sha256')!=digest or head.get('ContentLength')!=len(data):
+                raise StorageError('object key collision')
+        except StorageError:raise
+        except Exception:raise StorageError('S3 write failed') from None
+
+    def get(self,key: str) -> bytes | None:
+        from botocore.exceptions import ClientError
+        self._validate(key)
+        try:
+            response=self.client.get_object(Bucket=self.bucket,Key=key)
+            with response['Body'] as body:data=body.read(5*1024*1024+1)
+            if len(data)>5*1024*1024:raise StorageError('oversize object')
+            return data
+        except ClientError as error:
+            if self._missing(error):return None
+            raise StorageError('S3 read failed') from None
+        except StorageError:raise
+        except Exception:raise StorageError('S3 read failed') from None
+
+    def signed_get(self,key: str,expires: int):
+        self._validate(key)
+        try:return self.client.generate_presigned_url('get_object',Params={'Bucket':self.bucket,'Key':key},ExpiresIn=expires)
+        except Exception:raise StorageError('S3 URL signing failed') from None
+
+    def check(self):
+        try:self.client.head_bucket(Bucket=self.bucket);return True
+        except Exception:return False
+
 
 @lru_cache
 def storage():
     s=get_settings()
-    return HttpsStorage(s.storage_url,s.storage_token) if s.storage_backend=='https' else LocalStorage(s.storage_dir)
+    if s.storage_backend=='https':return HttpsStorage(s.storage_url,s.storage_token)
+    if s.storage_backend=='s3':
+        return S3Storage(s.storage_bucket,s.storage_region,s.storage_endpoint,s.storage_access_key,s.storage_secret_key)
+    return LocalStorage(s.storage_dir)
 
 
 def unavailable():

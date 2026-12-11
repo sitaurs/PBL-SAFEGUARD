@@ -14,11 +14,12 @@ Disusun 11 Desember 2026. `UNIFIED_SBX.md` mencatat susunan deployment sebelumny
   seluruh layar atau SLA.
 - Generator kontrak Android memakai `docs/api/openapi.yaml`; file itu dan salinan
   arsip kontrak saat ini identik.
-- APK Android 1.5.2 sudah dirakit dari perubahan layar detail: informasi utama
+- APK Android 1.5.3 sudah dirakit dari perubahan layar detail: informasi utama
   tampil lebih dulu, riwayat dan status WhatsApp dimuat bersamaan, gambar yang
   pernah dibuka disimpan di cache memori aplikasi, dan koneksi live pertama tidak
-  mengulang GET kamera. APK belum terpasang pada HP karena tidak ada perangkat
-  ADB yang tersambung saat pengerjaan.
+  mengulang GET kamera. Klien juga mendukung pengambilan foto lewat signed URL
+  tanpa meneruskan bearer token ke object storage. APK belum terpasang pada HP
+  karena tidak ada perangkat ADB yang tersambung saat pengerjaan.
 - Mode perbandingan engine SBX tanpa alarm/WhatsApp sudah disiapkan di kode,
   tetapi belum dijalankan. Ia membutuhkan salinan `pipeline.json` terbaru yang
   sama dengan SGSM; berkas itu belum tersedia di workspace SBX.
@@ -26,9 +27,10 @@ Disusun 11 Desember 2026. `UNIFIED_SBX.md` mencatat susunan deployment sebelumny
   tidak ada kamera yang tersambung ke YOLO, sehingga hasil pembanding, kontrol
   buzzer dua arah, serta pemindahan satu kamera belum dapat dikonfirmasi.
 - Worker WhatsApp masih berjalan di VPS (heartbeat terakhir terlihat), GOWA tetap
-  di VPS, dan storage bukti masih adapter HTTPS ke penyimpanan privat VPS. Adapter
-  object storage belum aktif karena bucket/region/kredensial belum dikonfigurasi.
-  Tidak ada pesan WhatsApp uji yang dikirim selama perubahan ini.
+  di VPS, dan storage bukti produksi masih adapter HTTPS ke penyimpanan privat VPS.
+  Adapter S3-compatible dan dukungan signed URL sudah disiapkan di kode serta
+  kontrak API, tetapi belum dipasang/diaktifkan karena bucket, region dan kredensial
+  privat belum dikonfigurasi. Tidak ada pesan WhatsApp uji yang dikirim.
 
 Bagian berikut tetap menjadi target arsitektur dan urutan kerja; perubahan di atas
 belum berarti seluruh sistem sudah dipindahkan atau diuji terpadu.
