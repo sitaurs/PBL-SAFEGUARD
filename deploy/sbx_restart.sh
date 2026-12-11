@@ -1,24 +1,38 @@
 #!/usr/bin/env bash
-# Restart only the stream server (e.g. after the sandbox was stopped and resumed).
+# Restart the complete SafeGuard SBX stack after the cloud sandbox resumes.
 #   deploy/sbx_restart.sh [SANDBOX] [--clear-cameras]
-# --clear-cameras forgets saved per-camera settings (mode, fps, resolution).
 set -euo pipefail
-NAME=yolo-stream
+NAME=safeguard-unified-2
 CLEAR=""
 for arg in "$@"; do
   case "$arg" in
     --clear-cameras) CLEAR="rm -f state/cameras.json;" ;;
+    -*) echo "unknown option: $arg" >&2; exit 2 ;;
     *) NAME="$arg" ;;
   esac
 done
+case "$NAME" in safeguard-*) ;; *) echo "refusing non-project sandbox: $NAME" >&2; exit 2 ;; esac
 DEST=/home/agent/workspace/yolo
+
 sbx --cloud exec "$NAME" bash -lc "cd $DEST && $CLEAR \
-  if [ -f server.pid ] && kill -0 \$(cat server.pid) 2>/dev/null; then kill \$(cat server.pid); sleep 2; fi; \
-  set -a && . ./stream.env && set +a && export YOLO_CONFIG_DIR=/tmp/Ultralytics && cd server && \
-  { setsid nohup ../.venv/bin/python app.py >> ../server.log 2>&1 < /dev/null & echo \$! > ../server.pid; }; \
-  sleep 8; tail -n 2 ../server.log" 2>&1 | grep -v -E 'RunExecSession|try: sbx' || true
-sbx --cloud --no-input port publish "$NAME" 8080 >/dev/null 2>&1 || true
-URL=$(sbx --cloud inspect "$NAME" --format json | python3 -c 'import json,sys; print(next(p["url"] for p in json.load(sys.stdin)["ports"] if p["port"] == 8080))')
-echo "$URL" > "$(dirname "$0")/public_url.txt"
-curl -s -m 15 "$URL/health"; echo
-echo "viewer: $URL/"
+  SG_WORKER_POLL_S=0.25 .backend-venv/bin/python deploy/start_unified.py --yolo --worker"
+
+for port in 8000 8080; do
+  sbx --cloud --no-input port publish "$NAME" "$port" >/dev/null 2>&1 || true
+done
+readarray -t URLS < <(sbx --cloud inspect "$NAME" --format json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+p={x["port"]:x["url"] for x in d.get("ports",[])}
+print(p.get(8000,"")); print(p.get(8080,""))
+')
+API_URL=${URLS[0]:-}
+YOLO_URL=${URLS[1]:-}
+[ -n "$API_URL" ] && [ -n "$YOLO_URL" ] || { echo "published API/YOLO URL not found" >&2; exit 1; }
+echo "$YOLO_URL" > "$(dirname "$0")/public_url.txt"
+echo "backend health:"
+curl -fsS -m 15 "$API_URL/health/live"; echo
+echo "YOLO health:"
+curl -fsS -m 15 "$YOLO_URL/health"; echo
+echo "API: $API_URL"
+echo "viewer: $YOLO_URL/"

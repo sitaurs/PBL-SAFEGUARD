@@ -96,8 +96,8 @@ class HttpsStorage:
 
 
 class S3Storage:
-    """Private S3-compatible object storage (for example, DigitalOcean Spaces)."""
-    def __init__(self, bucket, region, endpoint, access_key, secret_key):
+    """Private S3-compatible object storage with optional legacy HTTPS read fallback."""
+    def __init__(self, bucket, region, endpoint, access_key, secret_key, legacy=None):
         from urllib.parse import urlsplit
         from botocore.config import Config
         u=urlsplit(endpoint)
@@ -112,6 +112,7 @@ class S3Storage:
         except Exception:
             raise StorageError('S3 client unavailable') from None
         self.bucket=bucket
+        self.legacy=legacy
 
     @staticmethod
     def _validate(key):
@@ -150,14 +151,20 @@ class S3Storage:
             if len(data)>5*1024*1024:raise StorageError('oversize object')
             return data
         except ClientError as error:
-            if self._missing(error):return None
+            if self._missing(error):
+                return self.legacy.get(key) if self.legacy is not None else None
             raise StorageError('S3 read failed') from None
         except StorageError:raise
         except Exception:raise StorageError('S3 read failed') from None
 
     def signed_get(self,key: str,expires: int):
         self._validate(key)
-        try:return self.client.generate_presigned_url('get_object',Params={'Bucket':self.bucket,'Key':key},ExpiresIn=expires)
+        try:
+            try:self.client.head_object(Bucket=self.bucket,Key=key)
+            except Exception as error:
+                if self._missing(error):return None
+                raise
+            return self.client.generate_presigned_url('get_object',Params={'Bucket':self.bucket,'Key':key},ExpiresIn=expires)
         except Exception:raise StorageError('S3 URL signing failed') from None
 
     def check(self):
@@ -170,7 +177,9 @@ def storage():
     s=get_settings()
     if s.storage_backend=='https':return HttpsStorage(s.storage_url,s.storage_token)
     if s.storage_backend=='s3':
-        return S3Storage(s.storage_bucket,s.storage_region,s.storage_endpoint,s.storage_access_key,s.storage_secret_key)
+        legacy=(HttpsStorage(s.storage_url,s.storage_token)
+                if s.storage_url.startswith('https://') and s.storage_token else None)
+        return S3Storage(s.storage_bucket,s.storage_region,s.storage_endpoint,s.storage_access_key,s.storage_secret_key,legacy)
     return LocalStorage(s.storage_dir)
 
 

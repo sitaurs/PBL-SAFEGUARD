@@ -35,14 +35,25 @@ diberi label sebagai confidence orang, bukan tingkat keyakinan pelanggaran.
 
 ## Operasional
 
-`python3 deploy/start_unified.py --yolo` menjalankan YOLO dan API. Opsi `--worker`
-hanya dipakai bila worker notifikasi memang dipindahkan; GOWA tetap di VPS.
+`python3 deploy/start_unified.py --yolo --worker` menjalankan YOLO, API dan worker
+WhatsApp. Di sandbox aktif, worker memakai polling 0,25 detik dan antrean Neon yang
+sama; GOWA tetap di VPS. Job diambil dengan row lock `SKIP LOCKED`, sehingga dua
+worker yang masih aktif pada Neon yang sama tidak memproses job yang sama.
+Setelah sandbox berhenti atau di-resume, jalankan `deploy/sbx_restart.sh
+safeguard-unified-2` untuk menyalakan kembali seluruh proses dan memeriksa health.
+Perintah `sbx --cloud exec` akan menyalakan sandbox bila sedang berhenti.
 Pertahankan stream.env, backend/.env, state/cameras.json, token gateway,
 JWT/credential key, dan database Neon. Rahasia tidak masuk Git.
 
-Storage HTTPS mempertahankan direktori bukti lama di VPS melalui layanan privat
-`deploy/storage_service.py`, di belakang TLS dan token khusus. Bukan cache SBX.
-Menghapus sandbox tidak menghapus Neon, foto VPS, atau sesi GOWA.
+Storage aktif masih HTTPS privat ke VPS. Adapter Cloudflare R2 sudah ada dan dapat
+diaktifkan setelah bucket privat serta Account ID/API token R2 disiapkan; saat itu
+foto bukti tersimpan di R2, sedangkan URL signed yang diberikan ke klien berlaku
+sementara. R2 free tier mencakup 10 GB-month, 1 juta Class A, 10 juta Class B dan
+egress gratis; pemakaian di atas kuota ditagih. Selama migrasi, pertahankan
+`SG_STORAGE_URL/TOKEN` lama sebagai fallback. Jalankan
+`backend/scripts/migrate_evidence_to_s3.py --apply`, pastikan semua bukti berhasil
+diverifikasi, baru hapus fallback lama; objek sumber tidak dihapus. Menghapus sandbox
+tidak menghapus Neon atau foto yang sudah tersimpan di storage eksternal.
 
 ## Pengujian
 
@@ -71,10 +82,12 @@ Referensi: https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-CONNECT-S
 - API pengguna tetap https://safeguard-api.43.156.234.114.sslip.io melalui reverse proxy TLS VPS.
 - API langsung: https://8000-001m9hht163fr1n7m44v84j433a.sbx.sandboxes-cloud.docker.com
 - Viewer: https://8080-001m9hht163fr1n7m44v84j433a.sbx.sandboxes-cloud.docker.com
-- STB: 192.168.2.253. Engine tetap lokal, relay evidence_source=sbx.
+- STB: 192.168.2.253. Engine tetap lokal, relay evidence_source=sbx. STB tidak
+  terjangkau saat pemeriksaan 11 Desember malam; sambungkan ulang untuk validasi.
 - Database, JWT/session keys dan registry Neon dipertahankan. Tidak membuat gateway pengganti.
-- Foto dan GOWA/worker tetap di VPS. Storage HTTPS terautentikasi memakai direktori bukti lama.
-- APK 1.5.1 (versionCode 7), dipasang pada HP nyata. Tidak memakai emulator.
+- Foto masih di storage HTTPS privat VPS; GOWA di VPS; worker sekarang berjalan di
+  SBX, worker VPS lama belum terkonfirmasi berhenti. APK 1.5.3 (versionCode 9)
+  sudah dibangun, belum dipasang pada HP. Tidak memakai emulator.
 - Live API cam-2: 140 frame/35 detik, 3,96 fps, umur frame median 681 ms, maksimum 1146 ms.
   Umur dihitung dari penerimaan server YOLO, bukan waktu eksposur sensor. Ini satu uji singkat.
 - Ketiga endpoint preview JPEG merespons 200; sumbernya SBX.

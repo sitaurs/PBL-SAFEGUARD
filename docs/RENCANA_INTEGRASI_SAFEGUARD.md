@@ -7,6 +7,12 @@ Disusun 11 Desember 2026. `UNIFIED_SBX.md` mencatat susunan deployment sebelumny
 
 - Backend API dan YOLO berada di SBX `safeguard-unified-2`; liveness API dan YOLO
   memberi respons sehat. Pada pemeriksaan terakhir, YOLO melihat **0 kamera online**.
+- Worker WhatsApp juga sudah berjalan di SBX (`SG_WORKER_POLL_S=0.25`); liveness API
+  mengembalikan 200 dan antrean WA kosong saat mulai. Worker memakai antrean Neon
+  bersama dengan klaim `FOR UPDATE SKIP LOCKED`, jadi dua proses worker pada DB
+  yang sama tidak mengambil job yang sama. Health GOWA merespons 200. Worker VPS
+  lama belum dapat dipastikan berhenti karena koneksi SSH yang tersedia gagal
+  autentikasi atau timeout.
 - Daftar insiden di backend sudah memakai satu query kelompok untuk foto bukti.
   Sesudah perubahan diterapkan ke SBX, pengukuran baca/serialisasi 20 insiden
   (18 bukti) turun dari 3.361,6 ms dengan query per bukti menjadi 178,6 ms dengan
@@ -26,11 +32,12 @@ Disusun 11 Desember 2026. `UNIFIED_SBX.md` mencatat susunan deployment sebelumny
 - Engine keputusan masih di STB. STB tidak terjangkau dari jaringan kerja dan
   tidak ada kamera yang tersambung ke YOLO, sehingga hasil pembanding, kontrol
   buzzer dua arah, serta pemindahan satu kamera belum dapat dikonfirmasi.
-- Worker WhatsApp masih berjalan di VPS (heartbeat terakhir terlihat), GOWA tetap
-  di VPS, dan storage bukti produksi masih adapter HTTPS ke penyimpanan privat VPS.
-  Adapter S3-compatible dan dukungan signed URL sudah disiapkan di kode serta
-  kontrak API, tetapi belum dipasang/diaktifkan karena bucket, region dan kredensial
-  privat belum dikonfigurasi. Tidak ada pesan WhatsApp uji yang dikirim.
+- Worker VPS lama belum dapat dipastikan berhenti; GOWA tetap di VPS, dan storage bukti produksi
+  masih adapter HTTPS ke penyimpanan privat VPS. Ada 100 bukti pada Neon dengan
+  ukuran terdaftar total 2,73 MB. Adapter Cloudflare R2, boto3 dan
+  signed URL sudah dipasang di SBX; URL signing lolos uji offline dengan kredensial
+  contoh. R2 belum diaktifkan karena bucket, Account ID dan token privat belum ada.
+  Tidak ada pesan WhatsApp uji yang dikirim.
 
 Bagian berikut tetap menjadi target arsitektur dan urutan kerja; perubahan di atas
 belum berarti seluruh sistem sudah dipindahkan atau diuji terpadu.
@@ -134,9 +141,11 @@ Saat restart, pekerjaan dipulihkan dari catatan dan foto yang sudah tersimpan.
 Jika file belum berhasil tersimpan, tampilkan pending/failed secara jujur; jangan
 menjanjikan pemulihan foto yang hanya ada di RAM setelah sandbox dibuat ulang.
 
-Setiap pengiriman memakai identitas insiden/penerima/jenis pengiriman. Hanya satu
-pengirim aktif saat perpindahan; worker VPS lama dinonaktifkan sebelum worker SBX
-mengambil alih. Respons tidak pasti tidak otomatis dikirim ulang karena dapat
+Setiap pengiriman memakai identitas insiden/penerima/jenis pengiriman. Semua worker
+harus memakai Neon yang sama; job diklaim memakai row lock `SKIP LOCKED` dan status
+`sending` disimpan sebelum request keluar, sehingga hanya satu worker memproses satu
+job. Jangan jalankan salinan antrean pada database lain. Setelah worker SBX terpantau,
+worker VPS dapat dihentikan ketika akses server tersedia. Respons tidak pasti tidak otomatis dikirim ulang karena dapat
 menggandakan pesan; status unknown direkonsiliasi memakai receipt/provider ID.
 
 GOWA -> webhook terverifikasi -> backend SBX -> status Neon -> event APK.
@@ -152,12 +161,20 @@ APK mendapat URL sementara setelah pemeriksaan akses, lalu mengambil foto langsu
 dari object storage. Cache APK privat per akun menggunakan ID/hash dan dibersihkan
 saat logout. Akses baru pada foto tetap melewati pemeriksaan izin backend.
 
-Untuk awal, target adapter S3-compatible seperti DigitalOcean Spaces. Bucket,
-endpoint, region, kredensial terpisah dan retensi perlu dipastikan sebelum dipasang.
-Region dipilih dengan mempertimbangkan latensi SBX, Neon dan GOWA. Tidak membuat
-layanan berbayar atau memindahkan database sebagai bagian penulisan rencana.
-URL bertandatangan Spaces tidak memperoleh cache CDN; gunakan thumbnail/cache APK.
-Foto VPS lama tetap dapat dibaca; bukti lama tidak dihapus saat adapter baru aktif.
+Target storage adalah Cloudflare R2 Standard, privat, dengan S3 API, region `auto`,
+endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, serta token Object Read &
+Write yang dibatasi ke bucket bukti ini saja. Free tier saat ini mencakup 10 GB-month,
+1 juta operasi Class A, 10 juta operasi Class B, dan egress internet gratis; pemakaian
+di atas kuota ditagih. R2 credentials dan bucket belum dibuat dari workspace ini.
+Retensi ditetapkan agar foto bukti tidak terhapus otomatis. Saat migrasi, pertahankan
+`SG_STORAGE_URL` dan `SG_STORAGE_TOKEN` lama sebagai fallback baca sampai
+`backend/scripts/migrate_evidence_to_s3.py --apply` selesai dengan `errors=0` dan
+semua foto terverifikasi di R2. Setelah itu URL/token lama boleh dilepas. Skrip tidak
+menghapus objek di VPS. Foto VPS lama tetap dapat dibaca selama fallback disetel.
+
+Rujukan R2 resmi: https://developers.cloudflare.com/r2/pricing/,
+https://developers.cloudflare.com/r2/api/s3/presigned-urls/,
+https://developers.cloudflare.com/r2/get-started/s3/.
 
 ## Urutan pengerjaan
 
@@ -231,8 +248,9 @@ gateway, pengguna, GOWA dan object storage tetap di konfigurasi privat.
 - WebSocket broadcasting/backpressure: https://websockets.readthedocs.io/en/stable/topics/broadcast.html
 - Pencatatan pekerjaan dan idempotensi: https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html
 - GOWA v9.10 webhook/receipt: https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/v9.10.0/docs/webhook-payload.md
-- Spaces akses privat: https://docs.digitalocean.com/products/spaces/how-to/set-file-permissions/
-- Spaces presigned/CDN: https://docs.digitalocean.com/products/spaces/how-to/manage-cdn-cache/
+- R2 harga dan kuota: https://developers.cloudflare.com/r2/pricing/
+- R2 signed URL: https://developers.cloudflare.com/r2/api/s3/presigned-urls/
+- R2 S3 API: https://developers.cloudflare.com/r2/get-started/s3/
 - Neon pooling: https://neon.com/docs/connect/connection-pooling
 
 Untuk koneksi pooler Neon, jangan mengandalkan LISTEN/NOTIFY yang memerlukan sesi
