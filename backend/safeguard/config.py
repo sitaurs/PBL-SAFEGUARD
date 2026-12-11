@@ -29,7 +29,12 @@ class Settings(BaseSettings):
     credential_key: str          # Fernet key for 10-minute gateway credential replay
     storage_dir: str             # private evidence directory (persistent only if the mount is persistent)
 
+    inference_url: str = ''
+    inference_token: str = ''
+    inference_gateway_id: str = ''
     storage_backend: str = 'local'
+    storage_url: str = ''
+    storage_token: str = ''
     jwt_issuer: str = 'safeguard-backend'
     jwt_audience: str = 'safeguard-api'
     access_ttl_s: int = 900
@@ -54,8 +59,10 @@ class Settings(BaseSettings):
         for name in ('database_url', 'jwt_secret', 'credential_key', 'storage_dir'):
             if not getattr(self, name).strip():
                 out.append(f'SG_{name.upper()} kosong')
-        if self.storage_backend != 'local':
-            out.append('SG_STORAGE_BACKEND hanya mendukung "local" (direktori/mount)')
+        if self.storage_backend not in ('local', 'https'):
+            out.append('SG_STORAGE_BACKEND harus local atau https')
+        if self.storage_backend == 'https' and (not self.storage_url.startswith('https://') or not self.storage_token):
+            out.append('SG_STORAGE_URL dan SG_STORAGE_TOKEN wajib untuk storage HTTPS')
         if self.gowa_mode not in ('mock', 'real'):
             out.append('SG_GOWA_MODE harus mock atau real')
         if self.gowa_mode == 'real' and not self.gowa_base_url.strip():

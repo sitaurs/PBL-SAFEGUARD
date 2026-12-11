@@ -117,7 +117,7 @@ function paint(c, meta, bitmap) {
     const color = COLOR[person.status];
     ctx.strokeStyle = color;
     ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
-    const text = `${LABEL[person.status]} ${Math.round(person.conf * 100)}%`;
+    const text = `${LABEL[person.status]} | orang ${Math.round(person.conf * 100)}%`;
     const top = Math.max(0, y1 * sy - font - 6);
     ctx.fillStyle = color;
     ctx.fillRect(x1 * sx, top, ctx.measureText(text).width + 8, font + 6);

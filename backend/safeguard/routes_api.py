@@ -11,6 +11,7 @@ from sqlalchemy import and_, func, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from . import idem
+from .config import get_settings
 from . import models as m
 from . import preview
 from . import serial
@@ -120,10 +121,19 @@ def get_camera(camera_id: uuid.UUID, ctx: Ctx = Depends(ANY), db: Session = Depe
 
 
 @router.get('/cameras/{camera_id}/preview')
-def camera_preview(camera_id: uuid.UUID, if_none_match: str | None = Header(None),
+async def camera_preview(camera_id: uuid.UUID, if_none_match: str | None = Header(None),
                    ctx: Ctx = Depends(ANY), db: Session = Depends(get_db)):
     _camera(db, ctx, camera_id)  # area check BEFORE reading the cache or answering 304
-    f = preview.get(camera_id)
+    if get_settings().inference_url:
+        from . import inference
+        camera = _camera(db, ctx, camera_id)
+        if get_settings().inference_gateway_id and str(camera.gateway_id) != get_settings().inference_gateway_id:
+            raise ApiError(503, "PREVIEW_UNAVAILABLE")
+        if not camera.enabled or db.scalar(select(func.count()).select_from(m.Camera).join(m.Gateway).where(m.Camera.source_camera_id == camera.source_camera_id, m.Camera.enabled.is_(True), m.Gateway.active.is_(True))) != 1:
+            raise ApiError(503, 'PREVIEW_UNAVAILABLE')
+        f = await inference.latest(camera.source_camera_id)
+    else:
+        f = preview.get(camera_id)
     if f is None:
         raise ApiError(503, 'PREVIEW_UNAVAILABLE', retry_after=1)
     age = (now() - min(f.captured_at, f.received_at)).total_seconds()
@@ -175,7 +185,11 @@ def list_incidents(cursor: str | None = None, limit: int = Limit, from_: AwareDa
     rows = list(db.scalars(q.order_by(m.Incident.started_at.desc(), m.Incident.id.desc()).limit(limit + 1)))
     rows, info = page(rows, limit, 'listIncidents', f, ctx.user.id,
                       lambda r: [r.started_at.astimezone(timezone.utc).isoformat(), str(r.id)])
-    return {'data': [serial.incident(db, i) for i in rows], 'page': info}
+    evidence_ids = {i.primary_evidence_id for i in rows if i.primary_evidence_id is not None}
+    evidence_by_id = ({e.id: e for e in db.scalars(
+        select(m.Evidence).where(m.Evidence.id.in_(evidence_ids)))} if evidence_ids else {})
+    return {'data': [serial.incident(db, i, evidence_by_id.get(i.primary_evidence_id)) for i in rows],
+            'page': info}
 
 
 @router.get('/incidents/{incident_id}')

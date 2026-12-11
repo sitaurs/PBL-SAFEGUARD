@@ -7,7 +7,8 @@ import yaml
 ROOT=Path(__file__).resolve().parent.parent
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('android_project',type=Path);args=parser.parse_args()
-    contract=yaml.safe_load((ROOT/'contracts/backend-v1/openapi.yaml').read_text())
+    contract_path=ROOT/'docs/api/openapi.yaml'
+    contract=yaml.safe_load(contract_path.read_text())
     keys={'$ref','type','properties','required','enum','anyOf','minimum','maximum','format','pattern','minLength','maxLength','minItems','maxItems','items'}
     def shape(value):
         if isinstance(value,list):return [shape(x) for x in value]
@@ -30,7 +31,7 @@ def main():
     payload=json.dumps({'schemas':schemas,'operations':operations},separators=(',',':'))
     if len(payload.encode())>60000:raise ValueError('split generated constant before exceeding class-file limit')
     out=args.android_project/'app/src/main/java/com/example/monitoringsafeguard/api/ContractShapes.java'
-    out.write_text('package com.example.monitoringsafeguard.api;\n// Generated from contracts/backend-v1/openapi.yaml; do not hand-edit.\n'
+    out.write_text('package com.example.monitoringsafeguard.api;\n// Generated from docs/api/openapi.yaml; do not hand-edit.\n'
                    'final class ContractShapes { static final String JSON = '+json.dumps(payload)+'; }\n')
     out=args.android_project/'app/src/test/resources/backend_examples.json';out.parent.mkdir(parents=True,exist_ok=True)
     out.write_text(json.dumps({k:v.get('example') for k,v in contract['components']['schemas'].items()},default=str))

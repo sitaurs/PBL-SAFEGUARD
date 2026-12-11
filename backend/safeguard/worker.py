@@ -65,8 +65,8 @@ def evaluate(db, job, inc, s, rec, t):
     if inc.detection_status != 'ended' and not cam.enabled:
         return 'skip', 'CAMERA_DISABLED'   # camera disabled after enqueue: no new alerts
     if job.kind == 'initial':
-        if inc.detection_status == 'ended':
-            return 'skip', 'INCIDENT_ENDED'
+        # A confirmed incident still needs its first alert if it ends while
+        # evidence is uploading. Freshness below prevents historical sends.
         if t > inc.started_at + timedelta(seconds=s.max_initial_age_seconds):
             return 'skip', 'INITIAL_EXPIRED'
         if not s.enabled:

@@ -126,4 +126,32 @@ public class ApiClientTest {
         assertThrows(IOException.class,()->WireTime.parse("2026-12-10T00:00:00"));
         assertThrows(IOException.class,()->WireTime.parse("2026-02-30T00:00:00Z"));
     }
+    @Test public void liveUsesAuthenticatedWebSocketAndReceivesPushFrames()throws Exception{
+        CountDownLatch received=new CountDownLatch(1);
+        server.enqueue(new MockResponse().withWebSocketUpgrade(new okhttp3.WebSocketListener(){
+            @Override public void onOpen(okhttp3.WebSocket ws,okhttp3.Response response){ws.send(okio.ByteString.of((byte)1,(byte)2));}
+            @Override public void onClosing(okhttp3.WebSocket ws,int code,String reason){ws.close(code,reason);}
+        }));
+        okhttp3.WebSocket ws=api.openLive("00000000-0000-4000-8000-000000000004",new okhttp3.WebSocketListener(){
+            @Override public void onMessage(okhttp3.WebSocket socket,okio.ByteString bytes){
+                if(bytes.size()==2)received.countDown();socket.close(1000,"done");
+            }
+        },false);
+        try{
+            assertTrue(received.await(5,TimeUnit.SECONDS));
+            RecordedRequest upgrade=server.takeRequest(5,TimeUnit.SECONDS);
+            assertEquals("/api/v1/cameras/00000000-0000-4000-8000-000000000004/live",upgrade.getPath());
+            assertEquals("Bearer old-access",upgrade.getHeader("Authorization"));
+            assertEquals("websocket",upgrade.getHeader("Upgrade"));
+        }finally{ws.cancel();}
+    }
+    @Test public void closedConnectionRetriesGetButNeverMutation()throws Exception{
+        server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+        server.enqueue(response(200,session("old-access","old-refresh").getJSONObject("user")));
+        assertEquals("pic",api.get("/api/v1/me",null).getString("role"));
+        assertEquals(2,server.getRequestCount());
+        server.enqueue(new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST));
+        assertThrows(IOException.class,()->api.mutate("POST","/api/v1/admin/gateways",ApiClient.json("name","fixture")));
+        assertEquals(3,server.getRequestCount());assertEquals(1,vault.pending().length());
+    }
 }

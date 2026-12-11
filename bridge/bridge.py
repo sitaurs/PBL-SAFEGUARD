@@ -197,6 +197,8 @@ class Bridge:
             return None
 
     async def previews(self, http):
+        if os.environ.get('BRIDGE_PREVIEW_SOURCE') == 'sbx':
+            return
         # Latest-only, <=1 FPS/camera. No durable retry queue for previews.
         for camera in self.cameras:
             try:

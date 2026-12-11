@@ -44,18 +44,27 @@ def main():
         raise SystemExit('Production worker requires real GOWA and configured device.')
     gowa.set_adapter(AnnotatedOnly(gowa.RealGowa(s)))
     previous=None
+    next_status_check=0.0
     while True:
         try:
-            connected=ready(s)
+            # Do not put a network status request ahead of every new alert.
+            # Sending itself still verifies the provider response.
+            if time.monotonic() >= next_status_check:
+                connected=ready(s)
+                next_status_check=time.monotonic()+(10 if connected else 2)
+            else:
+                connected=previous
             if connected!=previous:
                 logging.info('GOWA %s','connected; notification worker active' if connected else 'awaiting WhatsApp pairing/connection; jobs held')
                 previous=connected
             if connected:
-                run_once(max_jobs=1)
+                # A job waiting for evidence must not monopolize every poll
+                # while newer confirmed incidents already have their photos.
+                run_once(max_jobs=25)
             else:
                 with session_factory()() as db: beat(db)
         except Exception as e:
             logging.warning('Worker cycle unavailable: %s',type(e).__name__)
-        time.sleep(s.worker_poll_s if previous else 10)
+        time.sleep(min(s.worker_poll_s, 0.25) if previous else 1)
 
 if __name__=='__main__':main()

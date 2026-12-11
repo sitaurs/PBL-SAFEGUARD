@@ -68,9 +68,39 @@ class LocalStorage:
             return False
 
 
+class HttpsStorage:
+    def __init__(self, url, token):
+        from urllib.parse import urlsplit
+        u=urlsplit(url)
+        if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment:
+            raise StorageError('invalid storage origin')
+        self.url,self.token=url.rstrip('/'),token
+
+    def request(self,method,key,data=None):
+        import re,httpx
+        if key!='health' and not re.fullmatch(r'evidence/[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg',key):
+            raise StorageError('bad key')
+        try:
+            r=httpx.request(method,self.url+'/'+key,headers={'Authorization':'Bearer '+self.token},
+                            content=data,timeout=10,follow_redirects=False)
+            if r.status_code==404:return None
+            r.raise_for_status()
+            if len(r.content)>5*1024*1024:raise StorageError('oversize object')
+            return r.content
+        except httpx.HTTPError:raise StorageError('storage unavailable') from None
+
+    def put(self,key,data):
+        if self.request('PUT',key,data) is None:raise StorageError('storage unavailable')
+    def get(self,key):return self.request('GET',key)
+    def check(self):
+        try:return self.request('GET','health')==b'ok'
+        except StorageError:return False
+
+
 @lru_cache
-def storage() -> LocalStorage:
-    return LocalStorage(get_settings().storage_dir)
+def storage():
+    s=get_settings()
+    return HttpsStorage(s.storage_url,s.storage_token) if s.storage_backend=='https' else LocalStorage(s.storage_dir)
 
 
 def unavailable():

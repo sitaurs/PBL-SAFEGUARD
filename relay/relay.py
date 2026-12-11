@@ -55,7 +55,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
-from aiohttp import ClientSession, WSMsgType, web
+from aiohttp import ClientError, ClientTimeout, ClientSession, WSMsgType, web
 
 import nodes
 import image_enhance
@@ -596,6 +596,43 @@ async def api_evidence_frame(request):
             raise ValueError()
     except (KeyError, ValueError, OverflowError):
         raise web.HTTPBadRequest(text='invalid frame reference')
+    if os.environ.get('EVIDENCE_SOURCE') == 'sbx':
+        from urllib.parse import urlsplit, urlunsplit
+        import struct
+        u = urlsplit(os.environ.get('SBX_URL', ''))
+        base = urlunsplit(('https' if u.scheme == 'wss' else 'http', u.netloc, '', '', ''))
+        token = os.environ.get('SBX_ADMIN_TOKEN', '')
+        if not u.netloc or not token:
+            raise web.HTTPServiceUnavailable(text='SBX evidence source not configured')
+        try:
+            async with request.app['session'].get(base + '/api/admin/frame/' + request.match_info['camera'],
+                    params={'seq': str(seq), 'at': str(at)}, headers={'Authorization': 'Bearer ' + token},
+                    timeout=ClientTimeout(total=4), allow_redirects=False) as response:
+                if response.status != 200:
+                    raise web.HTTPNotFound(text='SBX evidence frame unavailable')
+                # read(n) may return only the first TCP chunk. Consume the
+                # complete bounded response before extracting its JPEG.
+                parts, total = [], 0
+                async for chunk in response.content.iter_chunked(65536):
+                    total += len(chunk)
+                    if total > 2 * 1024 * 1024:
+                        raise ValueError('oversize evidence packet')
+                    parts.append(chunk)
+                packet = b''.join(parts)
+            if len(packet) > 2 * 1024 * 1024 or len(packet) < 4:
+                raise ValueError()
+            size = struct.unpack_from('<I', packet)[0]
+            meta = json.loads(packet[4:4+size])
+            if meta['seq'] != seq or meta['camera'] != request.match_info['camera'] or abs(meta['source_received_at']-at) > .05:
+                raise ValueError()
+            jpeg = packet[4+size:]
+            if not jpeg.startswith(b'\xff\xd8'):
+                raise ValueError()
+            return web.Response(body=jpeg, content_type='image/jpeg', headers={
+                'Cache-Control':'no-store', 'X-Frame-Received-At':str(meta['source_received_at']),
+                'X-Source-Frame-Seq':str(seq), 'X-Match-Quality':'exact_frame', 'X-Frame-Source':'sbx'})
+        except (ClientError, asyncio.TimeoutError, KeyError, ValueError, struct.error):
+            raise web.HTTPServiceUnavailable(text='SBX evidence unavailable')
     link = next((l for l in request.app['stats'].links if l.id == request.match_info['camera'] and not l.dup), None)
     frame, quality = link.archive.select(seq, at, time.time()) if link else (None, None)
     if frame is None:

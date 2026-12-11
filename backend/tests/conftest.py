@@ -19,7 +19,10 @@ import localpg  # noqa: E402
 
 DB_NAME = 'sgtest_' + uuid.uuid4().hex[:8]
 URL = localpg.database_url(DB_NAME)
-if not URL.startswith('postgresql://postgres:@127.0.0.1:'):
+from urllib.parse import urlsplit, parse_qs
+u = urlsplit(URL)
+local_socket = (u.hostname is None and parse_qs(u.query).get('host') == [str(Path(localpg.DATA).resolve())])
+if not URL.startswith('postgresql://postgres:@127.0.0.1:') and not local_socket:
     raise SystemExit('test database must be loopback')
 os.environ.update({
     'SG_ENV_FILE': str(ROOT / 'tests' / '.no-such-env'),  # never read a developer's backend/.env in tests

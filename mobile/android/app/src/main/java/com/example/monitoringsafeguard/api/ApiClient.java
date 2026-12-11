@@ -89,7 +89,12 @@ public final class ApiClient {
         if(etag!=null)b.header("If-None-Match",etag);
         if(picture)b.tag("safeguard-image");
         Call call=http.newCall(b.build());
-        return call.execute();
+        try {return call.execute();}
+        catch(IOException ex) {
+            // A reused connection may have closed at the proxy. GET is safe to repeat once.
+            if(!method.equals("GET"))throw ex;
+            return http.newBuilder().retryOnConnectionFailure(true).build().newCall(b.build()).execute();
+        }
     }
     public void login(String username,String password) throws IOException {
         try(Response r=execute("POST","/api/v1/auth/login",null,json("username",username,"password",password),null,null,null,false)) {
@@ -238,6 +243,16 @@ public final class ApiClient {
             if(bytes.length<4||(bytes[0]&255)!=255||(bytes[1]&255)!=216)throw new IOException("Gambar JPEG tidak valid.");
             return new Picture(bytes,r.header("ETag"),captured);
         } finally { imageCall=null; }
+    }
+    public WebSocket openLive(String camera,WebSocketListener listener,boolean refreshSession) throws IOException {
+        if(!camera.matches("[0-9a-fA-F-]{36}"))throw new IOException("Identitas kamera tidak valid.");
+        // The camera screen already loaded and authorized its camera. Refresh the
+        // session only on reconnect, then let the live route authorize the stream.
+        if(refreshSession)get("/api/v1/me",null);
+        Request request=new Request.Builder().url(url("/api/v1/cameras/"+camera+"/live",null))
+                .header("Authorization","Bearer "+access()).build();
+        return http.newBuilder().readTimeout(0,TimeUnit.SECONDS).callTimeout(0,TimeUnit.SECONDS)
+                .pingInterval(20,TimeUnit.SECONDS).build().newWebSocket(request,listener);
     }
     public void cancelImage() {
         for(Call call:http.dispatcher().queuedCalls())if("safeguard-image".equals(call.request().tag()))call.cancel();

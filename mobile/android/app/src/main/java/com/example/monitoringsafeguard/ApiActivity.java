@@ -3,6 +3,7 @@ package com.example.monitoringsafeguard;
 import android.content.Intent;
 import android.graphics.BitmapFactory;
 import android.os.*;
+import android.util.LruCache;
 import android.view.View;
 import android.widget.*;
 import androidx.activity.OnBackPressedCallback;
@@ -27,13 +28,17 @@ public class ApiActivity extends AppCompatActivity {
     private JSONObject me=new JSONObject();
     private final LinkedHashMap<String,String> areas=new LinkedHashMap<>();
     private final LinkedHashMap<String,JSONObject> rows=new LinkedHashMap<>();
-    private final ExecutorService worker=Executors.newFixedThreadPool(2);
+    private final ExecutorService worker=Executors.newFixedThreadPool(4);
+    private final LruCache<String,android.graphics.Bitmap> evidenceCache=new LruCache<String,android.graphics.Bitmap>(8*1024*1024) {
+        @Override protected int sizeOf(String key,android.graphics.Bitmap value) {return Math.max(1,value.getByteCount());}
+    };
     private final Handler handler=new Handler(Looper.getMainLooper());
     private int generation,section=R.id.nav_home,period=1,filterPeriod=3;
     private String incidentId,cameraId,nextCursor;
     private Map<String,String> incidentFilters=new LinkedHashMap<>();
     private final Set<String> cursors=new HashSet<>();
     private boolean visible,started,needsLogin,previewBusy,initializing;
+    private LiveCamera liveCamera;
     private ImageView previewImage;
     private TextView previewStatus;
     private ApiClient.Picture cached;
@@ -95,7 +100,7 @@ public class ApiActivity extends AppCompatActivity {
     @Override protected void onStop() {
         visible=false;initializing=false;generation++;stopPreview();super.onStop();
     }
-    @Override protected void onDestroy() {worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();super.onDestroy();}
     private void header() {
         ((TextView)findViewById(R.id.tv_user_greeting)).setText(me.optString("display_name")+" • "+me.optString("role")+
                 "\nArea: "+Ui.join(areas.values()));
@@ -285,15 +290,10 @@ public class ApiActivity extends AppCompatActivity {
     }
     private void loadIncident() {
         final String id=incidentId;
-        network(()->{
-            JSONObject data=api.get("/api/v1/incidents/"+id,null);
-            JSONObject timeline=api.get("/api/v1/incidents/"+id+"/timeline",Collections.singletonMap("limit","20"));
-            JSONObject notifications=api.get("/api/v1/incidents/"+id+"/notifications",Collections.singletonMap("limit","20"));
-            return ApiClient.json("incident",data,"timeline",timeline,"notifications",notifications);
-        },bundle->incident(bundle));
+        network(()->api.get("/api/v1/incidents/"+id,null),this::incident);
     }
-    private void incident(JSONObject bundle) throws Exception {
-        JSONObject i=bundle.getJSONObject("incident");String id=i.getString("id");
+    private void incident(JSONObject i) throws Exception {
+        String id=i.getString("id");final int ticket=generation;
         Ui.button(this,body,"Kembali",v->{incidentId=null;load();});
         Ui.title(this,body,ppe(i.getString("violation_type")));
         Ui.hint(this,body,i.getString("area_name")+" • "+i.getString("camera_name")+"\n"+id);
@@ -308,13 +308,18 @@ public class ApiActivity extends AppCompatActivity {
             TextView status=Ui.text(this,body,"Memuat foto bukti…",13,Ui.MUTED,false);
             Ui.hint(this,body,"Waktu gambar: "+WireTime.display(evidence.getString("captured_at"))+
                     "\nPencocokan: "+("exact_frame".equals(evidence.getString("match_quality"))?"Frame sesuai deteksi":"Frame terdekat dengan waktu deteksi"));
-            final int ticket=generation;String path=evidence.getString("content_path");
-            worker.execute(()->{
-                try {ApiClient.Picture result=api.picture(path,null,false);android.graphics.Bitmap bitmap=decode(result);
-                    if(bitmap==null)throw new IOException("JPEG tidak dapat ditampilkan.");
-                    runOnUiThread(()->{if(ticket==generation&&!isDestroyed()) {picture.setImageBitmap(bitmap);status.setText("Foto bukti");}});
-                } catch(Exception ex) {runOnUiThread(()->{if(ticket==generation&&!isDestroyed())status.setText("Foto belum dapat dimuat.");});}
-            });
+            String cacheKey=evidence.optString("sha256",evidence.optString("id"));
+            android.graphics.Bitmap cachedPhoto=evidenceCache.get(cacheKey);
+            if(cachedPhoto!=null) {picture.setImageBitmap(cachedPhoto);status.setText("Foto bukti");}
+            else {
+                String path=evidence.getString("content_path");
+                worker.execute(()->{
+                    try {ApiClient.Picture result=api.picture(path,null,false);android.graphics.Bitmap bitmap=decode(result);
+                        if(bitmap==null)throw new IOException("JPEG tidak dapat ditampilkan.");evidenceCache.put(cacheKey,bitmap);
+                        runOnUiThread(()->{if(ticket==generation&&!isDestroyed()) {picture.setImageBitmap(bitmap);status.setText("Foto bukti");}});
+                    } catch(Exception ex) {runOnUiThread(()->{if(ticket==generation&&!isDestroyed())status.setText("Foto belum dapat dimuat.");});}
+                });
+            }
         } else Ui.hint(this,body,"Foto bukti: "+i.optString("evidence_status","unavailable"));
         boolean admin="admin".equals(me.optString("role")),pic="pic".equals(me.optString("role"));
         String assignee=i.isNull("assignee_id")?"":i.getString("assignee_id");
@@ -330,8 +335,11 @@ public class ApiActivity extends AppCompatActivity {
             Ui.button(this,body,"Laporkan dugaan salah deteksi",v->noteDialog("Alasan dugaan salah deteksi","POST","/api/v1/incidents/"+id+"/false-positive-reports",0,null));
         }
         Ui.hint(this,body,"Kontrol buzzer tidak tersedia pada versi API ini.");
-        Ui.text(this,body,"\nRiwayat",18,Ui.INK,true);appendTimeline(bundle.getJSONObject("timeline"),id);
-        Ui.text(this,body,"\nPengiriman WhatsApp",18,Ui.INK,true);appendNotifications(bundle.getJSONObject("notifications"),id);
+        Ui.text(this,body,"\nRiwayat",18,Ui.INK,true);
+        LinearLayout timeline=Ui.column(this);body.addView(timeline);Ui.hint(this,timeline,"Memuat riwayat…");
+        Ui.text(this,body,"\nPengiriman WhatsApp",18,Ui.INK,true);
+        LinearLayout notifications=Ui.column(this);body.addView(notifications);Ui.hint(this,notifications,"Memuat status pengiriman…");
+        loadIncidentSupplements(id,ticket,timeline,notifications);
     }
     private void noteDialogForIncident(String title,String method,String path,int version,String target,String area) {
         if(!"admin".equals(me.optString("role"))||!"accepted".equals(target)) {
@@ -394,38 +402,65 @@ public class ApiActivity extends AppCompatActivity {
             });
         }));dialog.show();
     }
-    private void appendTimeline(JSONObject page,String id) throws Exception {
+    private boolean currentIncident(String id,int ticket) {
+        return !isDestroyed()&&ticket==generation&&id.equals(incidentId);
+    }
+    private void loadIncidentSupplements(String id,int ticket,LinearLayout timeline,LinearLayout notifications) {
+        loadIncidentSupplement(id,ticket,timeline,false);
+        loadIncidentSupplement(id,ticket,notifications,true);
+    }
+    private void loadIncidentSupplement(String id,int ticket,LinearLayout target,boolean notificationPage) {
+        worker.execute(()->{
+            try {
+                String path="/api/v1/incidents/"+id+(notificationPage?"/notifications":"/timeline");
+                JSONObject page=api.get(path,Collections.singletonMap("limit","20"));
+                runOnUiThread(()->{
+                    if(!currentIncident(id,ticket))return;target.removeAllViews();
+                    try {if(notificationPage)appendNotifications(page,id,target,ticket);else appendTimeline(page,id,target,ticket);}
+                    catch(Exception ex){error(ex);}
+                });
+            } catch(Exception ex) {
+                runOnUiThread(()->{
+                    if(!currentIncident(id,ticket))return;target.removeAllViews();
+                    if(ex instanceof ApiClient.Failure&&((ApiClient.Failure)ex).status==401) {error(ex);return;}
+                    Ui.hint(this,target,notificationPage?"Status pengiriman belum dapat dimuat.":"Riwayat belum dapat dimuat.");
+                    Ui.button(this,target,"Coba lagi",v->loadIncidentSupplement(id,ticket,target,notificationPage));
+                });
+            }
+        });
+    }
+    private void appendTimeline(JSONObject page,String id,LinearLayout target,int ticket) throws Exception {
         JSONArray data=page.getJSONArray("data");
         for(int n=0;n<data.length();n++) {
-            JSONObject event=data.getJSONObject(n);LinearLayout card=Ui.card(this,body);
+            JSONObject event=data.getJSONObject(n);LinearLayout card=Ui.card(this,target);
             Ui.text(this,card,event.optString("action"),15,Ui.INK,true);
             Ui.hint(this,card,WireTime.display(event.optString("recorded_at"))+" • "+event.optString("actor_type"));
             JSONObject detail=event.optJSONObject("detail");
             if(detail!=null) {String note=detail.optString("text",detail.optString("note",detail.optString("reason","")));if(!note.isEmpty())Ui.hint(this,card,note);}
         }
         String cursor=cursor(page);
-        if(cursor!=null)Ui.button(this,body,"Riwayat berikutnya",v->{
+        if(cursor!=null)Ui.button(this,target,"Riwayat berikutnya",v->{
             worker.execute(()->{
                 try {JSONObject next=api.get("/api/v1/incidents/"+id+"/timeline",Collections.singletonMap("cursor",cursor));
-                    runOnUiThread(()->{if(!id.equals(incidentId)||isDestroyed())return;try{appendTimeline(next,id);}catch(Exception ex){error(ex);}});
+                    runOnUiThread(()->{if(!currentIncident(id,ticket))return;try{appendTimeline(next,id,target,ticket);}catch(Exception ex){error(ex);}});
                 }catch(Exception ex){runOnUiThread(()->error(ex));}
             });
             v.setEnabled(false);
         });
     }
-    private void appendNotifications(JSONObject page,String id) throws Exception {
+    private void appendNotifications(JSONObject page,String id,LinearLayout target,int ticket) throws Exception {
         JSONArray data=page.getJSONArray("data");
-        if(data.length()==0)Ui.hint(this,body,"Belum ada pekerjaan pengiriman WhatsApp.");
+        if(data.length()==0)Ui.hint(this,target,"Belum ada pekerjaan pengiriman WhatsApp.");
         for(int n=0;n<data.length();n++) {
-            JSONObject item=data.getJSONObject(n);LinearLayout card=Ui.card(this,body);
+            JSONObject item=data.getJSONObject(n);LinearLayout card=Ui.card(this,target);
             Ui.text(this,card,item.optString("status")+" • "+item.optString("target_masked"),15,Ui.INK,true);
             Ui.hint(this,card,"Percobaan: "+item.optInt("attempts")+"\n"+
                     ("accepted".equals(item.optString("status"))?"Diterima GOWA; belum membuktikan pesan sampai atau dibaca.":item.optString("last_error_code","")));
         }
         String cursor=cursor(page);
-        if(cursor!=null)Ui.button(this,body,"Pengiriman berikutnya",v->{
+        if(cursor!=null)Ui.button(this,target,"Pengiriman berikutnya",v->{
             worker.execute(()->{try{JSONObject next=api.get("/api/v1/incidents/"+id+"/notifications",Collections.singletonMap("cursor",cursor));
-                runOnUiThread(()->{if(!id.equals(incidentId)||isDestroyed())return;try{appendNotifications(next,id);}catch(Exception ex){error(ex);}});
+                runOnUiThread(()->{if(!currentIncident(id,ticket))return;try{appendNotifications(next,id,target,ticket);}catch(Exception ex){error(ex);}});
             }catch(Exception ex){runOnUiThread(()->error(ex));}});v.setEnabled(false);
         });
     }
@@ -440,31 +475,17 @@ public class ApiActivity extends AppCompatActivity {
             Ui.hint(this,body,"Koneksi: "+status(camera.optString("connectivity"))+" • monitoring: "+status(camera.optString("monitoring")));
             previewImage=new ImageView(this);previewImage.setAdjustViewBounds(true);previewImage.setMinimumHeight(Ui.dp(this,200));previewImage.setContentDescription("Snapshot kamera");
             body.addView(previewImage);previewStatus=Ui.text(this,body,"Menunggu snapshot…",14,Ui.MUTED,false);
-            Ui.hint(this,body,"Snapshot diperbarui paling cepat satu kali per detik. Overlay kotak deteksi belum disediakan API awal.");
+            Ui.hint(this,body,"Live dari SBX dengan bbox deteksi. Penetapan insiden menunggu konfirmasi engine STB.");
             if(visible)pollPreview();
         });
     }
     private void pollPreview() {
-        if(!visible||cameraId==null||previewImage==null||previewBusy)return;
-        previewBusy=true;final int ticket=generation;final String id=cameraId;
-        worker.execute(()->{
-            try {ApiClient.Picture result=api.picture("/api/v1/cameras/"+id+"/preview",cached,true);
-                android.graphics.Bitmap bitmap=decode(result);
-                if(bitmap==null)throw new IOException("JPEG tidak dapat ditampilkan.");
-                runOnUiThread(()->{
-                    if(!visible||ticket!=generation)return;previewBusy=false;cached=result;
-                    previewImage.setImageBitmap(bitmap);previewStatus.setText("Frame: "+java.text.DateFormat.getTimeInstance().format(new Date(result.capturedAt)));
-                    handler.postDelayed(this::pollPreview,1000);
-                });
-            }catch(Exception ex){runOnUiThread(()->{
-                if(!visible||ticket!=generation)return;previewBusy=false;cached=null;previewImage.setImageDrawable(null);
-                if(!Backend.hasSession(this)||(ex instanceof ApiClient.Failure&&((ApiClient.Failure)ex).status==401)) {login();return;}
-                if(ex instanceof ApiClient.Failure&&Arrays.asList(403,404).contains(((ApiClient.Failure)ex).status)) {error(ex);return;}
-                previewStatus.setText(ex.getMessage());handler.postDelayed(this::pollPreview,1000);
-            });}
-        });
+        if(!visible||cameraId==null||previewImage==null||liveCamera!=null)return;
+        liveCamera=new LiveCamera(api,cameraId,previewImage,previewStatus);
     }
+
     private void stopPreview() {
+        if(liveCamera!=null){liveCamera.stop();liveCamera=null;}
         handler.removeCallbacksAndMessages(null);if(api!=null)api.cancelImage();
         cached=null;previewBusy=false;if(previewImage!=null)previewImage.setImageDrawable(null);
         previewImage=null;previewStatus=null;

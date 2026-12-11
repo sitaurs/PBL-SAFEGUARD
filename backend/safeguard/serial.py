@@ -52,8 +52,12 @@ def evidence(e: m.Evidence | None):
             'source_frame_seq': e.source_frame_seq}
 
 
-def incident(db: Session, i: m.Incident):
-    ev = db.get(m.Evidence, i.primary_evidence_id) if i.primary_evidence_id else None
+_EVIDENCE_UNSET = object()
+
+
+def incident(db: Session, i: m.Incident, evidence_override=_EVIDENCE_UNSET):
+    ev = (db.get(m.Evidence, i.primary_evidence_id) if i.primary_evidence_id else None
+          ) if evidence_override is _EVIDENCE_UNSET else evidence_override
     return {'id': str(i.id), 'gateway_id': str(i.gateway_id), 'source_incident_uid': str(i.source_incident_uid),
             'source_incident_id': i.source_incident_id, 'camera_id': str(i.camera_id), 'camera_name': i.camera_name,
             'area_id': str(i.area_id), 'area_name': i.area_name, 'violation_type': i.violation_type,

@@ -134,6 +134,7 @@ class InferenceLink:
                 continue
             data, seq, t_in = self.slot
             self.slot = None
+            await ws.send_json({"type": "frame_context", "seq": seq, "received_at": t_in})
             await ws.send_bytes(data)
             self.sent += 1
             self.bytes_sent += len(data)

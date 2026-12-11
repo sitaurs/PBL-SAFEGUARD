@@ -317,7 +317,7 @@ def test_whatsapp_initial_waits_for_evidence_then_sends_once(w):
     assert j['provider_message_id'].startswith('mock-')
 
 
-def test_whatsapp_no_evidence_fails_and_ended_skips(w):
+def test_whatsapp_no_evidence_fails_and_fresh_ended_initial_sends(w):
     _setup_recipient(w)
     mock = gowa.MockGowa()
     uid = str(uuid.uuid4())
@@ -332,10 +332,24 @@ def test_whatsapp_no_evidence_fails_and_ended_skips(w):
     w.edge('POST', '/edge/v1/incidents', json=w.snapshot(uid2, rev=2, status='ended', confirmed_at=s['confirmed_at']))
     worker.run_once(mock)
     st2 = w.c.get(f'/api/v1/incidents/{iid2}/notifications', headers=w.h()).json()['data'][0]
-    assert st2['status'] == 'skipped' and st2['last_error_code'] == 'INCIDENT_ENDED' and mock.calls == []
+    assert st2['status'] == 'accepted' and st2['last_error_code'] is None and len(mock.calls) == 1
     # first snapshot already ended: no initial job at all
     iid3 = w.edge('POST', '/edge/v1/incidents', json=w.snapshot(status='ended')).json()['incident_id']
     assert w.c.get(f'/api/v1/incidents/{iid3}/notifications', headers=w.h()).json()['data'] == []
+
+
+def test_waiting_photo_does_not_block_new_ready_alert(w):
+    _setup_recipient(w)
+    mock = gowa.MockGowa()
+    waiting, ready = str(uuid.uuid4()), str(uuid.uuid4())
+    w.edge('POST', '/edge/v1/incidents', json=w.snapshot(waiting))
+    iid = w.edge('POST', '/edge/v1/incidents', json=w.snapshot(ready)).json()['incident_id']
+    w.evidence(ready)
+    worker.run_once(mock, max_jobs=25)
+    assert len(mock.calls) == 1
+    assert f'Insiden {iid}' in mock.calls[0]['caption']
+    job = w.c.get(f'/api/v1/incidents/{iid}/notifications', headers=w.h()).json()['data'][0]
+    assert job['status'] == 'accepted'
 
 
 def test_whatsapp_retry_unknown_and_crash_recovery(w):

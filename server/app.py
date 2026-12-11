@@ -127,6 +127,9 @@ class Camera:
         self.totals = dict(rx=0, rx_bytes=0, done=0, dropped=0, late=0, errors=0, bad=0, connects=0)
         self.events = deque()
         self.last_packet = None
+        self.frame_context = None
+        self.archive = deque()
+        self.archive_bytes = 0
         self.summary = {}
         self.det_sent_at = 0.0  # last APD result sent to the board (its status OLED)
 
@@ -201,15 +204,20 @@ class Viewer:
     """One browser. A single task writes to its socket and keeps only the
     newest frame per camera (and the newest status) when the browser is slow."""
 
-    def __init__(self, ws, require_ack=False):
+    def __init__(self, ws, require_ack=False, camera=None):
         self.ws, self.frames, self.status_text, self.wake = ws, {}, None, asyncio.Event()
+        self.camera = camera
         self.require_ack, self.awaiting = require_ack, {}
 
     def push(self, cam_id, packet):
+        if self.camera is not None and cam_id != self.camera:
+            return
         self.frames[cam_id] = packet
         self.wake.set()
 
     def push_status(self, text):
+        if self.camera is not None:
+            return
         self.status_text = text
         self.wake.set()
 
@@ -360,7 +368,9 @@ class Hub:
         cam.totals['rx'] += 1
         cam.totals['rx_bytes'] += len(jpeg)
         cam.note('rx', len(jpeg), now)
-        frame = {'seq': seq, 'capture_ms': capture_ms, 'recv': now, 'jpeg': jpeg, 'order': cam.order}
+        context, cam.frame_context = cam.frame_context, None
+        at = context['received_at'] if context and context['seq'] == seq else time.time()
+        frame = {'seq': seq, 'capture_ms': capture_ms, 'recv': now, 'jpeg': jpeg, 'order': cam.order, 'source_at': at}
         cam.order += 1
         if not self.pool_ready:
             self.notify(cam, {'type': 'skip', 'seq': seq, 'why': 'pool'})
@@ -391,6 +401,10 @@ class Hub:
             message = json.loads(text)
         except ValueError:
             return
+        if message.get('type') == 'frame_context':
+            at, seq = message.get('received_at'), message.get('seq')
+            if type(seq) is int and isinstance(at, (int, float)) and 0 < at <= time.time() + 300:
+                cam.frame_context = {'seq': seq, 'received_at': at}
         if message.get('type') == 'stats':
             cam.esp, cam.esp_at = message, time.monotonic()
 
@@ -433,22 +447,29 @@ class Hub:
         if 'sharp' in result:  # {frame, objects: [per object, None for non-person]}
             message['sharp'] = result['sharp']
         self.notify(cam, message)
-        if frame['order'] < cam.shown:
-            cam.totals['late'] += 1  # a newer frame was already shown
-            return
-        cam.shown = frame['order']
         persons = [[*o[2:6], o[1]] for o in result['objects'] if o[0] == 'person']
         ppe = [[o[0], *o[2:6], o[1]] for o in result['objects'] if o[0] != 'person']
         result.update(persons=persons, ppe=ppe)
         people = apd.assess(result['persons'], result['ppe'])
-        cam.summary = apd.summary(people)
+        summary = apd.summary(people)
         meta = json.dumps({'type': 'frame', 'camera': cam.id, 'seq': frame['seq'], 'w': result['w'],
-                           'h': result['h'], 'people': people, 'ppe': result['ppe'], 'summary': cam.summary,
+                           'h': result['h'], 'people': people, 'ppe': result['ppe'], 'summary': summary,
+                           'objects': result['objects'], 'profile': result['profile'],
+                           'sharp': result.get('sharp'), 'source': 'sbx',
+                           'source_received_at': frame['source_at'],
                            'received_at_ms': round((time.time() - latency) * 1000),
                            'latency_ms': round(latency * 1000), 'infer_ms': result['ms']}).encode()
-        cam.last_packet = struct.pack('<I', len(meta)) + meta + frame['jpeg']
+        packet = struct.pack('<I', len(meta)) + meta + frame['jpeg']
+        cam.archive.append((frame['seq'], frame['source_at'], now, packet))
+        cam.archive_bytes += len(packet)
+        while cam.archive and (now - cam.archive[0][2] > 20 or cam.archive_bytes > 12 * 1024 * 1024 or len(cam.archive) > 300):
+            cam.archive_bytes -= len(cam.archive.popleft()[3])
+        if frame['order'] < cam.shown:
+            cam.totals['late'] += 1
+            return
+        cam.shown, cam.summary, cam.last_packet = frame['order'], summary, packet
         for viewer in list(self.viewers):
-            viewer.push(cam.id, cam.last_packet)
+            viewer.push(cam.id, packet)
         if cam.ws is not None and now - cam.det_sent_at >= DET_TO_CAMERA_S:
             cam.det_sent_at = now
             asyncio.get_running_loop().create_task(self.send_det(cam, now))
@@ -824,15 +845,21 @@ async def camera_ws(request):
 
 async def view_ws(request):
     hub = request.app['hub']
-    if not hub.authed(request):
+    camera = request.match_info.get('camera')
+    if camera is not None:
+        admin_only(request)
+        if not ID_RE.fullmatch(camera):
+            raise web.HTTPNotFound()
+    elif not hub.authed(request):
         raise web.HTTPUnauthorized()
     ws = web.WebSocketResponse(heartbeat=20, compress=False)  # JPEG does not compress
     await ws.prepare(request)
-    viewer = Viewer(ws, require_ack=request.query.get('flow') == 'ack')
+    viewer = Viewer(ws, require_ack=camera is not None or request.query.get('flow') == 'ack', camera=camera)
     hub.viewers.add(viewer)
     task = asyncio.get_running_loop().create_task(viewer.run())
     try:
-        viewer.push_status(json.dumps(hub.status()))
+        if camera is None:
+            viewer.push_status(json.dumps(hub.status()))
         for cam in hub.cameras.values():
             if cam.last_packet:
                 viewer.push(cam.id, cam.last_packet)
@@ -842,7 +869,7 @@ async def view_ws(request):
                     message = json.loads(msg.data)
                 except ValueError:
                     continue
-                if message.get('type') == 'config':
+                if message.get('type') == 'config' and camera is None:
                     await hub.apply_command(message)
                 elif message.get('type') == 'frame_ack':
                     viewer.acknowledge(message.get('camera'), message.get('seq'))
@@ -850,6 +877,26 @@ async def view_ws(request):
         hub.viewers.discard(viewer)
         task.cancel()
     return ws
+
+
+async def admin_frame(request):
+    """Exact analysed SBX frame, bound to gateway arrival time (no nearest fallback)."""
+    admin_only(request)
+    cam = request.app['hub'].cameras.get(request.match_info['camera'])
+    if cam is None:
+        raise web.HTTPNotFound()
+    if 'seq' in request.query:
+        try:
+            seq, at = int(request.query['seq']), float(request.query['at'])
+        except (ValueError, KeyError):
+            raise web.HTTPBadRequest()
+        packet = next((p for n,t,mono,p in reversed(cam.archive)
+                       if n == seq and abs(t-at) <= .05 and time.monotonic()-mono <= 20), None)
+    else:
+        packet = cam.archive[-1][3] if cam.archive and time.monotonic()-cam.archive[-1][2] <= 3 else None
+    if packet is None:
+        raise web.HTTPNotFound(text='exact inference frame unavailable')
+    return web.Response(body=packet, content_type='application/octet-stream', headers={'Cache-Control':'no-store'})
 
 
 async def on_startup(app):
@@ -885,6 +932,7 @@ def make_app():
         web.get('/api/admin/stats', admin_stats), web.post('/api/admin/forget', admin_forget),
         web.post('/api/admin/detect', admin_detect), web.post('/api/admin/camera', admin_camera),
         web.get('/ws/camera', camera_ws), web.get('/ws/view', view_ws),
+        web.get('/api/admin/live/{camera}', view_ws), web.get('/api/admin/frame/{camera}', admin_frame),
         web.static('/static', STATIC),
     ])
     app.on_startup.append(on_startup)

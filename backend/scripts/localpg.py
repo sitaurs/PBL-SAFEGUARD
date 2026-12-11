@@ -23,7 +23,9 @@ def database_url(name):
     with psycopg.connect(base, autocommit=True) as c:
         if not c.execute('SELECT 1 FROM pg_database WHERE datname=%s', (name,)).fetchone():
             c.execute(f'CREATE DATABASE "{name}"')
-    return base.rsplit('/', 1)[0] + '/' + name
+    from urllib.parse import urlsplit, urlunsplit
+    u = urlsplit(base)
+    return urlunsplit(u._replace(path='/' + name))
 
 
 if __name__ == '__main__':

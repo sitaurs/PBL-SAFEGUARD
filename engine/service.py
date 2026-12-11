@@ -134,6 +134,7 @@ class Service:
         self.rec = Recorder()
         self.relay = {'ok': None, 'error': None, 't': None}
         self.muted_prev = {}
+        self.evidence_tasks = {}
         self.started = time.time()
         self.reload(force=True)
 
@@ -224,17 +225,31 @@ class Service:
                 for inc in pending:
                     self.store.save(inc)
                     if journal.evidence_pending(self.store.db, inc):
-                        await self.capture_evidence(http, inc)
+                        self.queue_evidence(http, inc)
                 ce.to_save.clear()
 
+    def queue_evidence(self, http, inc):
+        key = (inc['id'], inc['opened'])
+        if key in self.evidence_tasks:
+            return
+        task = asyncio.create_task(self.capture_evidence(http, inc))
+        self.evidence_tasks[key] = task
+        def finished(done):
+            self.evidence_tasks.pop(key, None)
+            if not done.cancelled() and done.exception():
+                log.error('evidence capture failed for %s: %s', inc['id'], type(done.exception()).__name__)
+        task.add_done_callback(finished)
+
     async def capture_evidence(self, http, inc):
+        # Keep the triggering frame/people stable while the live incident keeps updating.
+        snapshot = json.loads(json.dumps(inc))
         jpeg = None
         original, metadata = None, None
         at, seq, quality = None, None, None
         try:
             async with http.get(RELAY + '/api/evidence/' + inc['cam'],
                                 params={'seq': str(inc['source_frame_seq']), 'at': str(inc['source_frame_at'])},
-                                timeout=ClientTimeout(total=0.5)) as response:
+                                timeout=ClientTimeout(total=5)) as response:
                 if response.status == 200 and response.content_type == 'image/jpeg':
                     parts, size = [], 0
                     async for chunk in response.content.iter_chunked(65536):
@@ -249,14 +264,18 @@ class Service:
                         jpeg = None
                     if jpeg:
                         original = jpeg
-                        jpeg, metadata = await asyncio.to_thread(evidence.prepare, inc, jpeg, seq, at, quality)
-        except (ClientError, OSError, asyncio.TimeoutError, ValueError, KeyError):
+                        jpeg, metadata = await asyncio.to_thread(evidence.prepare, snapshot, jpeg, seq, at, quality)
+                else:
+                    log.warning('%s evidence HTTP %s', inc['cam'], response.status)
+        except (ClientError, OSError, asyncio.TimeoutError, ValueError, KeyError) as error:
+            log.warning('%s evidence error: %s: %s', inc['cam'], type(error).__name__, str(error)[:180])
             jpeg = None
         if shutil.disk_usage(Path(DB).resolve().parent).free < DISK_MIN_MB << 20:
             jpeg = None
         journal.capture(self.store.db, inc, jpeg, at, seq, quality,
                         max_bytes=max(1, int(os.environ.get('ENGINE_EVIDENCE_SPOOL_MB', '256'))) << 20,
                         original_jpeg=original if jpeg else None, metadata=metadata)
+        log.info('%s evidence %s frame=%s', inc['cam'], 'ready' if jpeg else 'unavailable', seq)
 
     async def flush(self, http, ce, now):
         keep = []
@@ -355,6 +374,10 @@ async def trim_loop(svc):
 async def stop(app):
     for key in ('task', 'trim'):
         app[key].cancel()
+    tasks = list(app['svc'].evidence_tasks.values())
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     app['svc'].rec.stop('engine berhenti')
     await app['http'].close()
 
