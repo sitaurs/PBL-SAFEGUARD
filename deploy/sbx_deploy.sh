@@ -5,6 +5,14 @@
 # The sandbox must exist; see README.md for the create command.
 # Secrets live in deploy/secrets.env (created on first run, never printed).
 set -euo pipefail
+
+# Respect the user's manual cloud shutdown before commands that can resume a sandbox.
+SG_STOP_MARKER="${XDG_CONFIG_HOME:-$HOME/.config}/safeguard/cloud-stopped.json"
+if [ -f "$SG_STOP_MARKER" ]; then
+  echo "SafeGuard cloud sengaja dihentikan. Skrip diblokir agar SBX tidak bangun. Aktifkan kembali hanya atas permintaan pengguna." >&2
+  exit 3
+fi
+
 cd "$(dirname "$0")/.."
 NAME=${1:-safeguard-infer-1}
 case "$NAME" in safeguard-*|yolo-stream*) ;; *) echo "refusing: $NAME is not a project sandbox" >&2; exit 1;; esac

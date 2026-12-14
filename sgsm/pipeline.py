@@ -18,7 +18,7 @@ from pathlib import Path
 APPLIES = {
     'now-sbx': 'Langsung berlaku (dikirim ke sbx)',
     'fw21': 'Dikirim ke node (firmware 2.1 ke atas)',
-    'engine': 'Langsung berlaku (decision engine di STB)',
+    'engine': 'Dikirim ke decision engine di SBX' if os.environ.get('SGSM_ENGINE_LOCATION') == 'sbx' else 'Langsung berlaku (decision engine di STB)',
 }
 SENSORS = ('OV2640', 'OV5640')
 
@@ -249,6 +249,10 @@ STEPS = [
 ]
 
 FIELDS = {}
+if os.environ.get('SGSM_ENGINE_LOCATION') == 'sbx':
+    for step in STEPS:
+        if step.get('where') == 'STB':
+            step['where'] = 'SBX'
 for _step in STEPS:
     for _sec in _step['sections']:
         for _f in _sec['fields']:

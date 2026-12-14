@@ -154,7 +154,22 @@ async def main():
             async with c.post(base + '/api/inference/link', json={'enabled': False}, headers=h) as r:
                 pass
             check('link paused again', 'SBX_URL_PAUSED=' in (tmp / 'relay.env').read_text())
-            await asyncio.sleep(3)
+            # The first sample also probes gateway/DNS connectivity. On a host
+            # without internet those bounded probes can exceed three seconds.
+            # Wait for complete samples instead of assuming startup timing.
+            deadline = time.monotonic() + 30
+            while True:
+                async with c.get(base + '/api/live') as r:
+                    ready = await r.json()
+                async with c.get(base + '/api/history?s=900&keys=cam.cam-3.recv_fps') as r:
+                    history = await r.json()
+                if (ready.get('cams') and isinstance(ready.get('alerts'), list)
+                        and (tmp / 'live.json').exists()
+                        and len(history['series'].get('cam.cam-3.recv_fps', [])) >= 2):
+                    break
+                if time.monotonic() >= deadline:
+                    break  # The assertions below report which readiness condition failed.
+                await asyncio.sleep(.25)
             async with c.get(base + '/api/live') as r:
                 lv = await r.json()
             check('live snapshot: camera pipeline + alerts', lv.get('cams') and lv['cams'][0]['id'] == 'cam-3'

@@ -1,5 +1,10 @@
 # Backend dan YOLO pada satu SBX
 
+**Pembaruan 13 Desember 2026:** engine telah dialihkan ke SBX. STB menjalankan
+agen kontrol sebagai pengganti engine/bridge lokal. Lihat [pemasangan engine SBX](ENGINE_SBX.md)
+untuk alur yang sekarang, verifikasi, dan batas pengujiannya. Bagian berikut adalah
+catatan deployment sebelum pengalihan.
+
 Dokumen ini mencatat susunan deployment sebelumnya, saat engine masih di STB.
 Rancangan target selanjutnya ada di [Rencana integrasi SafeGuard](RENCANA_INTEGRASI_SAFEGUARD.md).
 Rencana tersebut belum diterapkan; jangan membaca catatan deployment ini sebagai target baru.

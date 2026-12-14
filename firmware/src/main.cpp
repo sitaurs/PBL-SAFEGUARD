@@ -58,7 +58,15 @@
 #include "root_ca.h"
 #include "bounded_websocket.h"
 
-static const char *FW_VERSION = "2.1.8";
+#if SAFEGUARD_TCP_BUFFER_BYTES == 32768
+static const char *FW_VERSION = "2.1.10-tcp32";
+#elif SAFEGUARD_TCP_BUFFER_BYTES == 65535
+static const char *FW_VERSION = "2.1.10-tcp64";
+#else
+static const char *FW_VERSION = "2.1.9";
+#endif
+unsigned actualTcpSendBuffer();
+unsigned tcpSendBufferBytes = 0;
 static const int PROTO = 2;
 
 #if defined(CAMERA_MODEL_AI_THINKER)
@@ -143,6 +151,9 @@ const uint16_t ALARM_MIN_MS = 10;  // = alarmTask period
 struct Prov {  // provisioning (kept on factory reset)
   String url, token;
 } prov;
+// A timed transport benchmark is RAM-only. Reboot or expiry restores NVS provisioning.
+Prov streamTestOriginal, streamTestTarget;
+uint32_t streamTestStartAt = 0, streamTestUntil = 0, streamTestDurationMs = 0;
 
 Preferences prefs;
 Net nets[MAX_NETS];
@@ -555,6 +566,7 @@ void printSettings() {
   d["token_set"] = prov.token.length() > 0;
   d["fw"] = FW_VERSION;
   d["board"] = BOARD_NAME;
+  d["tcp_send_buffer"] = tcpSendBufferBytes;
   d["safe_mode"] = safeMode;
   d["cfg_ver"] = cfg.ver;
   String out;
@@ -915,6 +927,7 @@ void sendHello() {
   JsonDocument d;
   d["type"] = "hello";
   d["proto"] = PROTO;
+  d["tcp_send_buffer"] = tcpSendBufferBytes;
   d["id"] = nodeId;
   d["mac"] = macStr();
   d["fw"] = FW_VERSION;
@@ -940,6 +953,7 @@ void sendHello() {
 void sendHb(uint32_t now) {
   JsonDocument d;
   d["type"] = "hb";
+  d["tcp_send_buffer"] = tcpSendBufferBytes;
   d["seq"] = ++hbSeq;
   d["up"] = now / 1000;
   d["heap"] = ESP.getFreeHeap();
@@ -959,6 +973,7 @@ void sendStats(uint32_t now) {
   float span = (ago(now, lastStatsAt)) / 1000.0f;
   JsonDocument d;
   d["type"] = "stats";
+  d["tcp_send_buffer"] = tcpSendBufferBytes;
   d["fps"] = roundf(10.0f * winSent / span) / 10.0f;
   d["send_ms"] = winSent ? winSendMs / winSent : 0;
   d["send_max_ms"] = winSendMaxMs;
@@ -1103,7 +1118,21 @@ void handleServerText(uint8_t *payload, size_t length) {
   if (!strcmp(type, "cmd")) {
     const char *action = d["action"] | "";
     const char *id = d["id"] | "";
-    if (!strcmp(action, "restart")) {
+    if (!strcmp(action, "stream_test")) {
+      String url = d["url"] | "", token = d["token"] | "";
+      int seconds = d["seconds"] | 180;
+      Endpoint target = parseUrl(url);
+      if (streamTestStartAt || streamTestUntil || !target.ok || !target.secure ||
+          target.path != "/ws/camera" || token.length() < 16 || token.length() > 256 || seconds < 30 || seconds > 600) {
+        sendAck(id, false, "invalid or active stream test");
+      } else {
+        streamTestTarget = {url, token};
+        streamTestDurationMs = (uint32_t)seconds * 1000;
+        streamTestStartAt = millis() + 500;
+        sendAck(id, true);
+        event("stream_test_scheduled");
+      }
+    } else if (!strcmp(action, "restart")) {
       sendAck(id, true);
       post(A_RESTART);
     } else {
@@ -1416,6 +1445,10 @@ void startWifi() {
 void serviceWifi(uint32_t now) {
   if (portalActive && tryState == TRY_RUNNING) return;  // the portal owns the station while testing
   if (WiFi.status() == WL_CONNECTED) {
+    if (!tcpSendBufferBytes) {
+      tcpSendBufferBytes = actualTcpSendBuffer();
+      event("tcp_send_buffer", String(tcpSendBufferBytes).c_str());
+    }
     if (!mdnsUp) {
       mdnsUp = MDNS.begin(nodeId.c_str());
       char detail[96];
@@ -2393,6 +2426,27 @@ void setup() {
   if (netCount == 0) post(A_PORTAL);  // no network yet: open the phone setup
 }
 
+void serviceStreamTest(uint32_t now) {
+  bool start = streamTestStartAt && (int32_t)(now - streamTestStartAt) >= 0;
+  bool finish = streamTestUntil && (int32_t)(now - streamTestUntil) >= 0;
+  if (!start && !finish) return;
+  if (start) {
+    streamTestOriginal = prov;
+    prov = streamTestTarget;
+    streamTestStartAt = 0;
+    streamTestUntil = now + streamTestDurationMs;
+  } else {
+    prov = streamTestOriginal;
+    streamTestUntil = 0;
+    streamTestTarget = {};
+  }
+  ws.disconnect();
+  gwState = GW_IDLE;
+  gwProto2 = false;
+  candIndex = 0;
+  event(start ? "stream_test_started" : "stream_test_restored");
+}
+
 void loop() {
   // each step gets a fresh millis(): callbacks inside a step (WebSocket,
   // Wi-Fi) stamp times after an older "now", and "now - stamp" would wrap
@@ -2402,6 +2456,7 @@ void loop() {
   serviceWifi(millis());
   if (otaUp) ArduinoOTA.handle();
   if (!otaActive) {
+    serviceStreamTest(millis());
     serviceGateway(millis());
     serviceStream(millis());
   }

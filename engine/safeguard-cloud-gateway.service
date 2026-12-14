@@ -1,0 +1,21 @@
+[Unit]
+Description=SafeGuard STB gateway for cloud decision engine
+After=network-online.target flint-relay.service
+Wants=network-online.target flint-relay.service
+Conflicts=safeguard-engine.service safeguard-bridge.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/engine
+EnvironmentFile=/opt/safeguard-bridge/bridge.env
+EnvironmentFile=-/opt/engine/cloud-gateway.env
+Environment=ENGINE_PIPELINE=/opt/sgsm/pipeline.json
+Environment=ENGINE_CLOUD_ACTIVE=1
+ExecStart=/usr/bin/python3 /opt/engine/gateway_agent.py
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

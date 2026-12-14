@@ -104,6 +104,20 @@ async def main():
             await ws.send_str(json.dumps(hello(3, CFG)))
             welcome = await recv_type(ws, 'welcome')
             check('welcome on hello', welcome is not None and welcome.get('proto') == 2, welcome)
+            probe_token = 'selftest-stream-target-private'
+            probe = {'action': 'stream_test', 'url': 'wss://example.invalid/ws/camera',
+                     'token': probe_token, 'seconds': 180}
+            async with http.post(BASE + '/api/nodes/cam-9/cmd', json=probe) as r:
+                answer = await r.json()
+                check('stream test accepted and response token redacted', r.status == 200
+                      and answer.get('sent') and probe_token not in json.dumps(answer))
+            command = await recv_type(ws, 'cmd')
+            check('stream test credential delivered only to node', command is not None
+                  and command.get('token') == probe_token and command.get('seconds') == 180)
+            for bad in ({**probe, 'seconds': 601}, {**probe, 'url': 'ws://example.invalid/ws/camera'}):
+                async with http.post(BASE + '/api/nodes/cam-9/cmd', json=bad) as r:
+                    check('invalid stream test rejected', r.status == 400)
+            check('stream test credential absent from relay log', probe_token not in (tmp / 'relay.log').read_text())
             await ws.send_str(json.dumps({'type': 'hb', 'seq': 7, 'up': 10, 'heap': 100000, 'cam_ok': True}))
             ack = await recv_type(ws, 'hb_ack')
             check('hb_ack echoes seq', ack is not None and ack.get('seq') == 7, ack)

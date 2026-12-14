@@ -9,6 +9,14 @@
 # STB login: set STB_PASS in the environment (never written to a file), or type it when asked.
 # End of the day: bash deploy/selesai_tes.sh  (pauses the link and stops the sandbox).
 set -euo pipefail
+
+# Respect the user's manual cloud shutdown before commands that can resume a sandbox.
+SG_STOP_MARKER="${XDG_CONFIG_HOME:-$HOME/.config}/safeguard/cloud-stopped.json"
+if [ -f "$SG_STOP_MARKER" ]; then
+  echo "SafeGuard cloud sengaja dihentikan. Skrip diblokir agar SBX tidak bangun. Aktifkan kembali hanya atas permintaan pengguna." >&2
+  exit 3
+fi
+
 cd "$(dirname "$0")/.."
 NAME=${SBX_NAME:-safeguard-infer-1}
 STB=${STB_HOST:-root@192.168.2.100}

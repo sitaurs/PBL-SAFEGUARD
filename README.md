@@ -51,6 +51,12 @@ tetap memakai frame yang diterima gateway.
 
 ## Mulai dari sini
 
+Untuk teman yang melanjutkan UI/UX APK, buka
+[`mobile/android/`](mobile/android/) dan baca
+[panduan serah terima Android](mobile/android/HANDOFF_UI_UX.md).
+Backend cloud saat ini sengaja dihentikan; lihat
+[status operasional](docs/SBX_DIHENTIKAN.md) sebelum menjalankan deployment.
+
 1. Baca [panduan menjalankan proyek](docs/SETUP.md).
 2. Untuk kamera, lihat [konfigurasi PlatformIO](firmware/platformio.ini) dan
    [catatan wiring](docs/hardware/WIRING.md).

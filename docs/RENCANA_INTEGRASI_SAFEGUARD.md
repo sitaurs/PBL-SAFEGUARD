@@ -1,5 +1,10 @@
 # Rencana integrasi SafeGuard
 
+Pembaruan pelaksanaan 13 Desember 2026: engine kini berjalan di SBX, dengan agen
+kontrol di STB dan ACK node yang sudah diperiksa. Rincian implementasi dan batas
+verifikasi ada pada [pemasangan engine SBX](ENGINE_SBX.md). Bagian status lama di
+bawah merekam keadaan sebelum pengalihan; R2 dan uji APK tetap belum tuntas.
+
 Status: implementasi bertahap; sebagian sudah berjalan, perpindahan engine belum selesai.
 Disusun 11 Desember 2026. `UNIFIED_SBX.md` mencatat susunan deployment sebelumnya.
 

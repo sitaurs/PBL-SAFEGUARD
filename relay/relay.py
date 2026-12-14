@@ -296,6 +296,7 @@ class Link:
             'mac': self.mac, 'proto': self.proto, 'fw': self.hello.get('fw'), 'sensor': self.hello.get('sensor'),
             'dup_id': self.dup, 'hb': self.hb_count,
             'heap': self.hb.get('heap'), 'cam_ok': self.hb.get('cam_ok'),
+            'tcp_send_buffer': self.esp.get('tcp_send_buffer', self.hello.get('tcp_send_buffer')),
             'alarm': self.hb.get('alarm'), 'safe_mode': self.hello.get('safe_mode'),
             'reset_reason': self.hello.get('reset_reason'),
             'rx_age_s': round(now - self.last_rx, 1),
@@ -695,17 +696,39 @@ async def api_node_post(request):
                 raise web.HTTPBadRequest(text='cycle 1..50')
             message['cycle'] = cycle
     elif what == 'cmd':
-        if body.get('action') != 'restart':
-            raise web.HTTPBadRequest(text='action: restart')
-        message = {'type': 'cmd', 'id': msg_id, 'action': 'restart'}
+        action = body.get('action')
+        if action == 'stream_test':
+            from urllib.parse import urlsplit
+            u = urlsplit(str(body.get('url') or ''))
+            seconds = body.get('seconds', 180)
+            token = body.get('token')
+            if (u.scheme != 'wss' or not u.hostname or u.username or u.password or u.query or u.fragment
+                    or u.path != '/ws/camera' or type(seconds) is not int or not 30 <= seconds <= 600
+                    or not isinstance(token, str) or not 16 <= len(token) <= 256):
+                raise web.HTTPBadRequest(text='invalid timed stream test')
+            message = {'type': 'cmd', 'id': msg_id, 'action': action, 'url': body['url'],
+                       'token': token, 'seconds': seconds}
+        elif action == 'restart':
+            message = {'type': 'cmd', 'id': msg_id, 'action': action}
+        else:
+            raise web.HTTPBadRequest(text='action: restart|stream_test')
     else:
         raise web.HTTPNotFound()
     sent = bool(link) and link.proto >= 2 and await send_json(link, message)
-    log.info('api %s -> %s: %s (sent=%s)', what, mac, json.dumps(message, separators=(',', ':')), sent)
+    if sent and what == 'cmd' and body.get('action') == 'stream_test':
+        # The persistent upstream otherwise reconnects under the same camera ID
+        # and replaces the direct node session. Recreate it when the node returns.
+        inference = app['infer'].pop(link.id, None)
+        if inference is not None:
+            await inference.close()
+            if link.infer is inference:
+                link.infer = None
+    safe_message = {k: ('***' if k == 'token' else v) for k,v in message.items()}
+    log.info('api %s -> %s: %s (sent=%s)', what, mac, json.dumps(safe_message, separators=(',', ':')), sent)
     note = None
     if not sent:
         note = 'node offline; pushed on reconnect' if what == 'desired' else 'node offline or proto 1'
-    return web.json_response({'sent': sent, 'message': message, 'note': note})
+    return web.json_response({'sent': sent, 'message': safe_message, 'note': note})
 
 
 async def api_ledger(request):

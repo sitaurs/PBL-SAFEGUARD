@@ -16,7 +16,7 @@ export function render(view) {
   const cams = h('div', { class: 'grid wide' });
   const hist = h('section', { class: 'card' }, h('h2', {}, 'Riwayat insiden'), h('p', { class: 'dim' }, 'memuat…'));
   view.append(h('h1', {}, 'Insiden & APD'),
-    h('p', { class: 'subtitle' }, 'Keputusan decision engine di STB: siapa PAKAI / TIDAK PAKAI / tidak bisa dinilai, status filter waktu, insiden dan buzzer. Diperbarui tiap detik.'),
+    h('p', { class: 'subtitle' }, 'Keputusan APD, status filter waktu, insiden dan buzzer. Lokasi engine dan koneksi gateway ditampilkan di bawah.'),
     top, cams, hist);
   let labelInput = null;
 
@@ -55,9 +55,10 @@ export function render(view) {
     const rec = st.recording;
     if (!top.contains(topCard)) top.replaceChildren(topCard);
     engineDl.replaceChildren(
+      h('dt', {}, 'Lokasi engine'), h('dd', {}, st.engine_location === 'sbx' ? 'SBX · STB sebagai gateway' : 'STB'),
       h('dt', {}, 'Berjalan'), h('dd', {}, dur(st.up_s)),
       h('dt', {}, 'Setelan'), h('dd', {}, `versi ${st.settings_version ?? 'bawaan'} (halaman Pre & post-processing)`),
-      h('dt', {}, 'Buzzer'), h('dd', { class: st.alarms ? '' : 'warn' }, st.alarms ? 'dikirim ke node' : 'TIDAK dikirim (uji kering)'),
+      h('dt', {}, 'Buzzer'), h('dd', { class: st.alarms ? '' : 'warn' }, st.alarms ? 'kontrol node aktif' : st.cloud_connected === false ? 'gateway cloud terputus' : 'uji kering'),
       h('dt', {}, 'Gateway'), h('dd', { class: st.relay.ok === false ? 'bad' : '' }, st.relay.ok === false ? `error: ${st.relay.error}` : 'tersambung'));
     recState.replaceChildren(rec.on
       ? h('p', {}, h('b', { class: 'warn' }, '● merekam '), `${rec.file} · ${fmt(rec.mb, 1)} MB · ${rec.lines} baris · sejak ${since(rec.started)} lalu`)

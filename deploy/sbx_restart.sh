@@ -2,6 +2,14 @@
 # Restart the complete SafeGuard SBX stack after the cloud sandbox resumes.
 #   deploy/sbx_restart.sh [SANDBOX] [--clear-cameras]
 set -euo pipefail
+
+# Respect the user's manual cloud shutdown before commands that can resume a sandbox.
+SG_STOP_MARKER="${XDG_CONFIG_HOME:-$HOME/.config}/safeguard/cloud-stopped.json"
+if [ -f "$SG_STOP_MARKER" ]; then
+  echo "SafeGuard cloud sengaja dihentikan. Skrip diblokir agar SBX tidak bangun. Aktifkan kembali hanya atas permintaan pengguna." >&2
+  exit 3
+fi
+
 NAME=safeguard-unified-2
 CLEAR=""
 for arg in "$@"; do

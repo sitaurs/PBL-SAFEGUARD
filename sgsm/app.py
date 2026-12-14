@@ -652,6 +652,19 @@ async def engine_recordings(request):
 async def engine_recording_file(request):
     need(request, 'developer')
     name = request.match_info['name']
+    if os.environ.get('SGSM_ENGINE_LOCATION') == 'sbx':
+        if not SESSION_RE.fullmatch(name):
+            raise web.HTTPNotFound()
+        async with request.app['http'].get(ENGINE + '/recordings/' + name,
+                timeout=ClientTimeout(total=None, sock_read=15)) as upstream:
+            if upstream.status != 200:
+                raise web.HTTPNotFound()
+            response = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson',
+                'Content-Disposition': f'attachment; filename="{name}"'})
+            await response.prepare(request)
+            async for chunk in upstream.content.iter_chunked(65536):
+                await response.write(chunk)
+            return response
     path = ENGINE_SESSIONS / name
     if not SESSION_RE.match(name) or not path.is_file():
         raise web.HTTPNotFound(text='rekaman tidak ada')

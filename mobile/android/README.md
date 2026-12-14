@@ -1,4 +1,9 @@
-# SafeGuard Android 1.4 — aplikasi API
+# SafeGuard Android 1.5.3 — aplikasi API
+
+Untuk melanjutkan pengembangan tampilan, mulai dari
+[panduan serah terima UI/UX](HANDOFF_UI_UX.md). Backend cloud sengaja dihentikan
+atas permintaan pemilik; jangan menjalankan deployment hanya untuk membuka
+proyek Android. Lihat [status layanan](../../docs/SBX_DIHENTIKAN.md).
 
 Aplikasi Java native yang seluruh data operasionalnya berasal dari backend.
 Tidak menyediakan akun lokal, pemilih role, OTP lokal, atau data simulasi.
@@ -21,7 +26,9 @@ tidak menggantinya dengan data contoh. Password dan token gateway tidak ada di A
 - Login, Bearer, refresh terserial, logout, dan sesi terenkripsi Android Keystore.
 - URL backend dapat diganti dari layar masuk; tidak terikat ID sandbox tertentu.
 - Dashboard dan status kamera membedakan koneksi, inferensi dan data basi.
-- Preview snapshot JPEG <=1 FPS saat layar kamera terlihat, berhenti saat background.
+- Live kamera melalui WebSocket backend dari frame YOLO SBX, dengan ACK setelah
+  frame ditampilkan, reconnect, dan penghentian stream saat layar ditinggalkan.
+- Endpoint preview snapshot JPEG juga tersedia untuk klien yang membutuhkannya.
 - Foto bukti terautentikasi dengan keterangan kualitas pencocokan frame.
 - Daftar insiden: pagination/dedup, filter tanggal, area, kamera, jenis dan status.
 - Penanganan dengan expected_version dan Idempotency-Key; konflik tidak ditimpa.
@@ -32,9 +39,11 @@ tidak menggantinya dengan data contoh. Password dan token gateway tidak ada di A
   penerima serta pengaturan WhatsApp sesuai kontrak.
 - Respons rusak tidak ditampilkan sebagai angka nol/keadaan aman.
 
-Keputusan deteksi berasal dari STB; penanganan selesai tidak mengakhiri deteksi.
+Keputusan pelanggaran sekarang berasal dari engine di SBX; STB menjadi gateway
+dan penghubung kontrol alarm. Penanganan selesai tidak mengakhiri deteksi.
 GOWA accepted berarti diterima provider, bukan delivered/read.
-Mute API, FCM, CSV dan overlay tersinkron belum disediakan kontrak awal.
+APK masih menggambar overlay dari metadata SBX. Penyatuan renderer bbox live
+dan foto bukti, event push insiden, serta uji APK terbaru di perangkat belum tuntas.
 
 ## Struktur dan pengujian
 

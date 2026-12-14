@@ -18,6 +18,8 @@ __pycache__/
 .venv/
 venv/
 .pio/
+.tcp-lwip/
+firmware/compile_commands.json
 .cache/
 .pytest_cache/
 node_modules/
