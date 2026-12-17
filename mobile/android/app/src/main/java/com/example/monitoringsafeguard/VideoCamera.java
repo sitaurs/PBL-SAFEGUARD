@@ -22,7 +22,10 @@ final class VideoCamera {
     private final PlayerView view;
     private final TextView status;
     private ExoPlayer player;
-    private final Runnable onUnavailable;
+    private final Runnable onUnavailable,onFrame,onWaiting;
+    private final LastFrameStore frames;
+    private long lastSnapshotAt,lastFrameWall;
+    private boolean hasRendered;
     private final VideoHealth health=new VideoHealth();
     private boolean fallbackSent;
     private volatile boolean stopped;
@@ -43,14 +46,14 @@ final class VideoCamera {
                 float speed=behind>500?1.25f:behind>150?1.10f:1f;
                 if(Math.abs(player.getPlaybackParameters().speed-speed)>.01f)player.setPlaybackSpeed(speed);
                 if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video H.264 · %.1f fps%s",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt),speed>1?" · mengejar live":""));
-                if(count>lastCount){retries=0;health.rendered(at);}lastCount=count;lastCountAt=at;
+                if(count>lastCount){retries=0;health.rendered(at);hasRendered=true;lastFrameWall=System.currentTimeMillis();rememberFrame(false);}lastCount=count;lastCountAt=at;
             }
         }
         ui.postDelayed(this,1000);
     }};
-    VideoCamera(Context c,ApiClient api,String id,PlayerView view,TextView status,Runnable onUnavailable){
-        context=c;this.api=api;camera=id;this.view=view;this.status=status;this.onUnavailable=onUnavailable;
-        view.setUseController(false);view.setKeepContentOnPlayerReset(false);ui.post(meter);connect(false);
+    VideoCamera(Context c,ApiClient api,String id,PlayerView view,TextView status,Runnable onUnavailable,LastFrameStore frames,Runnable onFrame,Runnable onWaiting){
+        context=c;this.api=api;camera=id;this.view=view;this.status=status;this.onUnavailable=onUnavailable;this.frames=frames;this.onFrame=onFrame;this.onWaiting=onWaiting;
+        view.setUseController(false);view.setKeepContentOnPlayerReset(true);ui.post(meter);connect(false);
     }
     private void connect(boolean refresh){
         if(stopped||fallbackSent)return;health.attempting(SystemClock.elapsedRealtime());status.setText(refresh?"Menyambungkan ulang video…":"Menyiapkan video H.264…");
@@ -64,7 +67,7 @@ final class VideoCamera {
                 DefaultLoadControl buffer=new DefaultLoadControl.Builder().setBufferDurationsMs(150,400,50,100).setPrioritizeTimeOverSizeThresholds(true).build();
                 player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);
                 player.addListener(new Player.Listener(){
-                    public void onRenderedFirstFrame(){if(!stopped&&player!=null){health.rendered(SystemClock.elapsedRealtime());if(liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}}
+                    public void onRenderedFirstFrame(){if(!stopped&&player!=null){health.rendered(SystemClock.elapsedRealtime());hasRendered=true;lastFrameWall=System.currentTimeMillis();onFrame.run();ui.postDelayed(()->rememberFrame(false),100);if(liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}}
                     public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video H.264":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
                     public void onPlayerError(PlaybackException error){retry();}
                 });
@@ -86,9 +89,18 @@ final class VideoCamera {
     private void retry(){
         if(stopped||fallbackSent)return;
         if(health.failed()){fallback();return;}
-        health.attempting(SystemClock.elapsedRealtime());ui.removeCallbacks(reconnect);releasePlayer();
+        health.attempting(SystemClock.elapsedRealtime());ui.removeCallbacks(reconnect);releasePlayer();onWaiting.run();
         status.setText("Video terputus · menyambungkan ulang…");ui.postDelayed(reconnect,Math.min(10000,1000L<<Math.min(retries++,3)));
     }
-    private void releasePlayer(){view.setPlayer(null);if(player!=null){player.release();player=null;}lastCount=0;lastCountAt=0;liveAnchorAt=0;liveAnchorPosition=0;}
+    private void rememberFrame(boolean force){
+        if(frames==null||!hasRendered||player==null||(!force&&SystemClock.elapsedRealtime()-lastSnapshotAt<3000))return;
+        android.view.View surface=view.getVideoSurfaceView();
+        if(surface instanceof android.view.TextureView&&((android.view.TextureView)surface).isAvailable()){
+            VideoSize size=player.getVideoSize();int w=size.width>0?size.width:640,h=size.height>0?size.height:480;
+            if(w>1024){h=Math.max(1,h*1024/w);w=1024;}
+            try{android.graphics.Bitmap image=((android.view.TextureView)surface).getBitmap(w,h);if(image!=null){frames.remember(camera,image,lastFrameWall);lastSnapshotAt=SystemClock.elapsedRealtime();}}catch(RuntimeException ignored){}
+        }
+    }
+    private void releasePlayer(){rememberFrame(true);view.setPlayer(null);if(player!=null){player.release();player=null;}lastCount=0;lastCountAt=0;liveAnchorAt=0;liveAnchorPosition=0;hasRendered=false;lastFrameWall=0;}
     void stop(){stopped=true;connector.shutdownNow();ui.removeCallbacksAndMessages(null);releasePlayer();}
 }

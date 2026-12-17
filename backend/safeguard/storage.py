@@ -76,6 +76,7 @@ class HttpsStorage:
         import threading
         self.cache = OrderedDict()
         self.cache_lock = threading.Lock()
+        self.fetch_locks = [threading.Lock() for _ in range(16)]
 
     def request(self,method,key,data=None):
         import re,httpx
@@ -93,6 +94,12 @@ class HttpsStorage:
     def put(self,key,data):
         if self.request('PUT',key,data) is None:raise StorageError('storage unavailable')
     def get(self,key):
+        # Recipients of one incident share one immutable photo. Coalesce cache
+        # misses so parallel sends do not download the same JPEG repeatedly.
+        with self.fetch_locks[hash(key) % len(self.fetch_locks)]:
+            return self._get(key)
+
+    def _get(self,key):
         # Evidence UUID keys are immutable. Routes still check current access
         # and the expected hash/length before returning bytes to any caller.
         import time

@@ -28,7 +28,7 @@ public final class Backend {
     }
     public static boolean hasSession(Context c) {
         if(origin(c).isEmpty())return false;
-        try { return !new SessionVault(c,origin(c)).session().optString("access_token","").isEmpty(); }
+        try { return client(c).hasSession(); }
         catch(IOException ex) { return false; }
     }
 }

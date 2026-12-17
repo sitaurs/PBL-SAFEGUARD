@@ -307,7 +307,8 @@ def test_whatsapp_initial_waits_for_evidence_then_sends_once(w):
     assert len(mock.calls) == 1
     call = mock.calls[0]
     assert call['target'] == '6281234567890@s.whatsapp.net' and call['sha256'] == sha(data)
-    assert call['caption'].startswith(f'SafeGuard | Insiden {iid}') and 'Pelanggaran: tanpa helm' in call['caption']
+    assert call['caption'].startswith('*SafeGuard · Peringatan APD*')
+    assert '*Pelanggaran:* tanpa helm' in call['caption'] and call['caption'].endswith(f'Insiden {iid}')
     worker.run_once(mock, t=now() + timedelta(seconds=10))
     assert len(mock.calls) == 1
     log = w.c.get(f'/api/v1/incidents/{iid}/notifications', headers=w.h(w.pic_a)).json()

@@ -114,6 +114,12 @@ public final class ApiClient {
         try { vault.session(value); } catch(IOException ex) { vault.clear();throw ex; }
     }
     private String access() throws IOException { return vault.session().optString("access_token",""); }
+    public boolean hasSession() throws IOException {return !access().isEmpty();}
+    /** Identity already held in the encrypted login session; contains no tokens. */
+    public JSONObject cachedUser() throws IOException {
+        JSONObject user=vault.session().optJSONObject("user");
+        return user==null?new JSONObject():object(user.toString());
+    }
     private void refresh(String oldAccess) throws IOException {
         synchronized(refreshLock) {
             if(!access().equals(oldAccess))return; // another request already rotated the token

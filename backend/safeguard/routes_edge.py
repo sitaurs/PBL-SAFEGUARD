@@ -1,5 +1,6 @@
 """Gateway (STB) routes (/edge/v1). Identity comes from the device token only."""
 import io
+import logging
 import uuid
 from datetime import timedelta
 from typing import Literal
@@ -258,12 +259,21 @@ def upload_evidence(source_incident_uid: uuid.UUID, evidence_id: uuid.UUID = For
         inc.primary_evidence_id = evidence_id
         inc.evidence_status = 'available'
         wake_late_evidence_jobs(db, inc, t)
+        # A first attempt may already be sleeping for evidence. Make that same
+        # unsent job due in this transaction; accepted/unknown jobs stay intact.
+        db.execute(m.NotificationJob.__table__.update().where(
+            m.NotificationJob.incident_id == inc.id, m.NotificationJob.kind == 'initial',
+            m.NotificationJob.status == 'queued', m.NotificationJob.attempts == 0)
+            .values(next_attempt_at=t, updated_at=t))
     inc.version += 1
     inc.updated_at = t
     db.flush()
     timeline_add(db, inc.id, 'evidence.stored', 'gateway', gw.id, {'evidence_id': str(evidence_id)},
                  occurred_at=captured_at, t=t)
     db.commit()
+    logging.getLogger('safeguard.evidence').info(
+        'evidence committed incident=%s evidence=%s handler_s=%.3f',
+        inc.id, ev.id, (now() - t).total_seconds())
     return serial.evidence(ev)
 
 

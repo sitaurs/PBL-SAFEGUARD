@@ -58,14 +58,21 @@ class RealGowa:
         self.auth = (s.gowa_username, s.gowa_password) if s.gowa_username else None
         self.headers = {'X-Device-Id': s.gowa_device_id} if s.gowa_device_id else {}
         self.transport = transport
+        # httpx.Client is thread-safe; reuse TLS and HTTP connections across
+        # recipients instead of opening a fresh connection for every photo.
+        self.client = httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0),
+                                  follow_redirects=False, auth=self.auth, headers=self.headers,
+                                  transport=transport, limits=httpx.Limits(max_connections=6,
+                                                                         max_keepalive_connections=4,
+                                                                         keepalive_expiry=60))
+
+    def close(self):
+        self.client.close()
 
     def send_image(self, target, caption, jpeg) -> Result:
-        timeout = httpx.Timeout(30.0, connect=10.0)
         try:
-            with httpx.Client(timeout=timeout, follow_redirects=False, auth=self.auth, headers=self.headers,
-                              transport=self.transport) as c:
-                r = c.post(self.base + '/send/image', data={'phone': target, 'caption': caption},
-                           files={'image': ('evidence.jpg', jpeg, 'image/jpeg')})
+            r = self.client.post(self.base + '/send/image', data={'phone': target, 'caption': caption},
+                                 files={'image': ('evidence.jpg', jpeg, 'image/jpeg')})
         except (httpx.ConnectError, httpx.ConnectTimeout):
             return Result(RETRY, 'PROVIDER_UNREACHABLE')
         except httpx.HTTPError:

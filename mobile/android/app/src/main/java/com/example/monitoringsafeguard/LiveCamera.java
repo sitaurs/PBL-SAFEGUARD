@@ -17,6 +17,10 @@ final class LiveCamera {
     private final String id;
     private final ImageView image;
     private final TextView status;
+    private final LastFrameStore stored;
+    private final Runnable onFrame,onWaiting;
+    private Bitmap lastBitmap;
+    private long lastWall,lastSnapshot;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService connector=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
@@ -24,15 +28,15 @@ final class LiveCamera {
     private long lastFrame, windowStart;
     private long connectionAt;
     private int frames,retries;
-    private boolean firstConnection=true;
+    private boolean firstConnection=true,waitingShown;
     private final Runnable reconnect=this::connect;
     private final Runnable watchdog=new Runnable(){public void run(){
         if(stopped)return;
-        if(lastFrame==0||SystemClock.elapsedRealtime()-lastFrame>4000){status.setText("Menunggu gambar terbaru…");if(SystemClock.elapsedRealtime()-Math.max(lastFrame,connectionAt)>8000&&socket!=null){socket.cancel();retry(socket);}}
+        if(lastFrame==0||SystemClock.elapsedRealtime()-lastFrame>4000){if(!waitingShown){if(stored!=null&&lastBitmap!=null)stored.remember(id,lastBitmap,lastWall);onWaiting.run();waitingShown=true;}status.setText("Menunggu gambar terbaru…");if(SystemClock.elapsedRealtime()-Math.max(lastFrame,connectionAt)>8000&&socket!=null){socket.cancel();retry(socket);}}
         ui.postDelayed(this,1000);
     }};
-    LiveCamera(ApiClient api,String id,ImageView image,TextView status){
-        this.api=api;this.id=id;this.image=image;this.status=status;ui.post(watchdog);connect();
+    LiveCamera(ApiClient api,String id,ImageView image,TextView status,LastFrameStore stored,Runnable onFrame,Runnable onWaiting){
+        this.api=api;this.id=id;this.image=image;this.status=status;this.stored=stored;this.onFrame=onFrame;this.onWaiting=onWaiting;ui.post(watchdog);connect();
     }
     private void connect(){
         if(stopped)return;
@@ -64,7 +68,7 @@ final class LiveCamera {
                         ui.post(()->{
                             if(stopped||socket!=ws)return;
                             if(SystemClock.elapsedRealtime()-arrived<2000){
-                                image.setImageBitmap(bitmap);lastFrame=SystemClock.elapsedRealtime();retries=0;if(windowStart==0)windowStart=lastFrame;frames++;
+                                image.setImageBitmap(bitmap);waitingShown=false;lastBitmap=bitmap;lastWall=System.currentTimeMillis();if(stored!=null&&SystemClock.elapsedRealtime()-lastSnapshot>3000){stored.remember(id,bitmap,lastWall);lastSnapshot=SystemClock.elapsedRealtime();}onFrame.run();lastFrame=SystemClock.elapsedRealtime();retries=0;if(windowStart==0)windowStart=lastFrame;frames++;
                                 long elapsed=lastFrame-windowStart;double fps=elapsed<500?0:(frames-1)*1000.0/Math.max(1,elapsed);
                                 status.setText(String.format(java.util.Locale.ROOT,"LIVE · %.1f fps · frame %d",fps,seq));
                                 if(elapsed>3000){frames=1;windowStart=lastFrame;}
@@ -81,7 +85,7 @@ final class LiveCamera {
         }catch(IOException|RuntimeException ex){retry(null);}});
     }
     private void retry(WebSocket failed){ui.post(()->{
-        if(stopped||(failed!=null&&socket!=failed))return;socket=null;lastFrame=0;image.setImageDrawable(null);
+        if(stopped||(failed!=null&&socket!=failed))return;socket=null;lastFrame=0;if(stored!=null&&lastBitmap!=null)stored.remember(id,lastBitmap,lastWall);onWaiting.run();waitingShown=true;
         status.setText("Live terputus. Menghubungkan ulang…");ui.removeCallbacks(reconnect);
         ui.postDelayed(reconnect,Math.min(10000,1000L<<Math.min(retries++,3)));
     });}
@@ -104,6 +108,6 @@ final class LiveCamera {
             c.drawRect(x,top-font-4,Math.min(bitmap.getWidth(),x+p.measureText(label)+6),top+2,p);p.setColor(Color.WHITE);c.drawText(label,x+3,top-2,p);
         }
     }
-    void stop(){stopped=true;ui.removeCallbacks(reconnect);ui.removeCallbacks(watchdog);WebSocket ws=socket;socket=null;
+    void stop(){if(stored!=null&&lastBitmap!=null)stored.remember(id,lastBitmap,lastWall);stopped=true;ui.removeCallbacks(reconnect);ui.removeCallbacks(watchdog);WebSocket ws=socket;socket=null;
         if(ws!=null){ws.close(1000,"Screen closed");ws.cancel();}connector.shutdownNow();image.setImageDrawable(null);}
 }

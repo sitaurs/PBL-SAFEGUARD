@@ -8,6 +8,7 @@ Run: python -m safeguard.worker
 import logging
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,7 @@ from .util import now, sha256_hex
 log = logging.getLogger('safeguard.worker')
 DELAYS = (5, 15, 60, 180)
 MAX_ATTEMPTS = 5
+SEND_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix='wa-recipient')
 WIB = ZoneInfo('Asia/Jakarta')
 MONTHS = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober',
           'November', 'Desember')
@@ -34,11 +36,16 @@ VIOLATION_TEXT = {'no_helmet': 'tanpa helm', 'no_vest': 'tanpa rompi', 'both': '
 
 def caption(inc: m.Incident, reminder_index=0):
     t = inc.started_at.astimezone(WIB)
-    head = (f'SafeGuard | Pengingat {reminder_index} | Insiden {inc.id}' if reminder_index
-            else f'SafeGuard | Insiden {inc.id}')
-    return '\n'.join([head, f'Area: {inc.area_name}', f'Kamera: {inc.camera_name}',
-                      f'Waktu: {t.day} {MONTHS[t.month - 1]} {t.year} {t:%H:%M} WIB',
-                      f'Pelanggaran: {VIOLATION_TEXT[inc.violation_type]}'])
+    # Keep user-controlled names on one line and out of WhatsApp markup.
+    def plain(value):
+        return ' '.join(str(value).translate(str.maketrans('', '', '*_~`')).split())
+    head = f'*SafeGuard · Pengingat {reminder_index}*' if reminder_index else '*SafeGuard · Peringatan APD*'
+    return '\n'.join([head, '', f'*Pelanggaran:* {VIOLATION_TEXT[inc.violation_type]}',
+                      f'*Area:* {plain(inc.area_name)}', f'*Kamera:* {plain(inc.camera_name)}',
+                      f'*Waktu:* {t.day} {MONTHS[t.month - 1]} {t.year}, {t:%H:%M:%S} WIB',
+                      f'*Terdeteksi:* hingga {inc.max_violators} orang melanggar', '',
+                      'Mohon periksa lokasi dan lengkapi APD. Catat penanganan melalui aplikasi SafeGuard.',
+                      '', f'Insiden {inc.id}'])
 
 
 def _finish(job, status, code, t, next_at=None):
@@ -59,9 +66,9 @@ def recover_leases(db, t):
     db.commit()
 
 
-def evaluate(db, job, inc, s, rec, t):
+def evaluate(db, job, inc, s, rec, t, cam=None, evidence=None):
     """Returns ('send', jpeg) | ('wait', seconds) | ('skip'|'fail', code)."""
-    cam = db.get(m.Camera, inc.camera_id)
+    cam = cam if cam is not None else db.get(m.Camera, inc.camera_id)
     if inc.detection_status != 'ended' and not cam.enabled:
         return 'skip', 'CAMERA_DISABLED'   # camera disabled after enqueue: no new alerts
     if job.kind == 'initial':
@@ -93,7 +100,9 @@ def evaluate(db, job, inc, s, rec, t):
         _, _, stale = camera_status(cam, t)
         if inc.monitoring_status != 'ok' or cam.status_observed_at is None or stale:
             return 'wait', 5
-    ev = db.get(m.Evidence, inc.primary_evidence_id)
+    ev = evidence if evidence is not None else db.get(m.Evidence, inc.primary_evidence_id)
+    if ev is None:
+        return 'wait', 1
     try:
         data = storage().get(ev.storage_key)
     except StorageError:
@@ -107,17 +116,23 @@ def process_one(db, adapter, t=None):
     """Claim and process one due job. Returns True if a job was handled."""
     t = t or now()
     s_ = get_settings()
-    job = db.scalar(select(m.NotificationJob).where(
+    claim = db.execute(select(m.NotificationJob, m.Incident, m.NotificationSettings,
+                              m.Recipient, m.Camera, m.Evidence)
+        .join(m.Incident, m.Incident.id == m.NotificationJob.incident_id)
+        .join(m.Recipient, m.Recipient.id == m.NotificationJob.recipient_id)
+        .join(m.Camera, m.Camera.id == m.Incident.camera_id)
+        .outerjoin(m.NotificationSettings, m.NotificationSettings.area_id == m.Incident.area_id)
+        .outerjoin(m.Evidence, m.Evidence.id == m.Incident.primary_evidence_id).where(
         m.NotificationJob.status.in_(('queued', 'retrying')),
         (m.NotificationJob.next_attempt_at.is_(None)) | (m.NotificationJob.next_attempt_at <= t))
-        .order_by(m.NotificationJob.created_at).limit(1).with_for_update(skip_locked=True))
-    if job is None:
+        .order_by(m.NotificationJob.created_at, m.NotificationJob.id).limit(1)
+        .with_for_update(of=m.NotificationJob, skip_locked=True)).first()
+    if claim is None:
         db.rollback()
         return False
-    inc = db.get(m.Incident, job.incident_id)
-    s = ensure_settings(db, inc.area_id)
-    rec = db.get(m.Recipient, job.recipient_id)
-    verdict, value = evaluate(db, job, inc, s, rec, t)
+    job, inc, s, rec, cam, ev = claim
+    s = s if s is not None else ensure_settings(db, inc.area_id)
+    verdict, value = evaluate(db, job, inc, s, rec, t, cam, ev)
     if verdict == 'wait':
         job.next_attempt_at, job.updated_at = t + timedelta(seconds=value), t
         db.commit()
@@ -133,7 +148,12 @@ def process_one(db, adapter, t=None):
     db.add(attempt)
     db.commit()
     kind = rec.kind
+    send_start = time.monotonic()
+    log.info('wa send_begin job=%s incident=%s recipient=%s incident_age_s=%.3f',
+             job.id, inc.id, job.target_masked, (now() - inc.started_at).total_seconds())
     res = adapter.send_image(gowa.gowa_target(kind, job.target), caption(inc, job.reminder_index), value)
+    log.info('wa send_end job=%s outcome=%s provider_s=%.3f',
+             job.id, res.outcome, time.monotonic() - send_start)
     t2 = now() if t is None else max(now(), t)
     job = db.get(m.NotificationJob, job.id, with_for_update=True)
     attempt = db.get(m.NotificationAttempt, attempt.id)
@@ -169,15 +189,31 @@ def beat(db, t=None):
     db.commit()
 
 
-def run_once(adapter=None, t=None, max_jobs=50):
+def _process_isolated(adapter, t):
+    with session_factory()() as db:
+        return process_one(db, adapter, t)
+
+
+def run_once(adapter=None, t=None, max_jobs=50, concurrency=1, maintenance=True):
     adapter = adapter or gowa.adapter()
     db = session_factory()()
     try:
-        recover_leases(db, t or now())
+        if maintenance:
+            recover_leases(db, t or now())
         n = 0
-        while n < max_jobs and process_one(db, adapter, t):
-            n += 1
-        beat(db, t)
+        if concurrency > 1:
+            while n < max_jobs:
+                futures = [SEND_POOL.submit(_process_isolated, adapter, t)
+                           for _ in range(min(concurrency, 4, max_jobs - n))]
+                handled = sum(f.result() for f in futures)
+                n += handled
+                if handled == 0:
+                    break
+        else:
+            while n < max_jobs and process_one(db, adapter, t):
+                n += 1
+        if maintenance:
+            beat(db, t)
         return n
     finally:
         db.close()

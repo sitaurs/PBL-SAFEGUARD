@@ -12,5 +12,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".ApiActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".IncidentDetailActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LiveCameraActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

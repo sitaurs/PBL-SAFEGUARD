@@ -1,0 +1,55 @@
+{
+  "android": {
+    "totals": {
+      "tests": 25,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0
+    },
+    "suites": [
+      {
+        "name": "com.example.monitoringsafeguard.ApiClientTest",
+        "tests": "14",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0"
+      },
+      {
+        "name": "com.example.monitoringsafeguard.CachedNavigationTest",
+        "tests": "2",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0"
+      },
+      {
+        "name": "com.example.monitoringsafeguard.PersistentCacheTest",
+        "tests": "5",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0"
+      },
+      {
+        "name": "com.example.monitoringsafeguard.ApiContractSmokeTest",
+        "tests": "1",
+        "skipped": "1",
+        "failures": "0",
+        "errors": "0"
+      },
+      {
+        "name": "com.example.monitoringsafeguard.VideoHealthTest",
+        "tests": "3",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0"
+      }
+    ]
+  },
+  "backend": {
+    "passed": 70
+  },
+  "apk": {
+    "name": "SafeGuard-1.6.3-20261217.apk",
+    "bytes": 12379544,
+    "sha256": "379f8ec28340a39940d0c4a830fc7f1974bd0cdf3120e3d99d587dba58a81809"
+  }
+}
