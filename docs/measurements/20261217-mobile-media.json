@@ -1,0 +1,143 @@
+{
+  "date": "2026-12-17",
+  "capacity": "16 vCPU / 32 GiB",
+  "http": [
+    {
+      "path": "/api/v1/cameras?enabled=true&limit=100",
+      "ms": 1434.1
+    },
+    {
+      "path": "/api/v1/cameras/07f2d1b1-d7f1-4a01-aa90-4810af95d7a8/media",
+      "ms": 1952.8
+    },
+    {
+      "path": "/api/v1/incidents?limit=20",
+      "ms": 1974.0
+    },
+    {
+      "path": "/api/v1/incidents/86291931-21fa-4565-9895-3fa2f20d48f7",
+      "ms": 1602.0
+    },
+    {
+      "path": "evidence/content",
+      "cache_round": 1,
+      "bytes": 32737,
+      "ms": 2583.0
+    },
+    {
+      "path": "evidence/content",
+      "cache_round": 2,
+      "bytes": 32737,
+      "ms": 1628.5
+    }
+  ],
+  "streams": [
+    {
+      "label": "ws-window1",
+      "frames": 88,
+      "fps": 2.65,
+      "first_frame_ms": 2301.9,
+      "gap_p50_ms": 302.7,
+      "gap_p95_ms": 614.6,
+      "stalls_over_500ms": 19,
+      "age_p50_ms": 544.6,
+      "age_p95_ms": 887.7,
+      "bytes": 1871197,
+      "transport": "websocket",
+      "window": 1,
+      "ack_delay_ms": 0,
+      "age_basis": "SBX received_at_ms to JPEG decode",
+      "duration_s": 35
+    },
+    {
+      "label": "ws-window4",
+      "frames": 612,
+      "fps": 9.76,
+      "first_frame_ms": 2443.7,
+      "gap_p50_ms": 88.3,
+      "gap_p95_ms": 228.2,
+      "stalls_over_500ms": 5,
+      "age_p50_ms": 431.6,
+      "age_p95_ms": 736.3,
+      "bytes": 13010971,
+      "transport": "websocket",
+      "window": 4,
+      "ack_delay_ms": 0,
+      "age_basis": "SBX received_at_ms to JPEG decode",
+      "duration_s": 65
+    },
+    {
+      "label": "ws-window4-repeat",
+      "frames": 295,
+      "fps": 8.95,
+      "first_frame_ms": 2233.4,
+      "gap_p50_ms": 91.2,
+      "gap_p95_ms": 290.8,
+      "stalls_over_500ms": 3,
+      "age_p50_ms": 473.0,
+      "age_p95_ms": 1014.7,
+      "bytes": 6269194,
+      "transport": "websocket",
+      "window": 4,
+      "ack_delay_ms": 0,
+      "age_basis": "SBX received_at_ms to JPEG decode",
+      "duration_s": 35
+    },
+    {
+      "label": "h264-https",
+      "transport": "h264-https",
+      "http_client": "urllib TLS + PyAV native decoder",
+      "frames": 713,
+      "fps": 11.02,
+      "first_frame_ms": 5572.0,
+      "gap_p50_ms": 72.8,
+      "gap_p95_ms": 290.3,
+      "stalls_over_500ms": 7,
+      "age_p50_ms": 660.7,
+      "age_p95_ms": 2170.1,
+      "bytes": 6674142,
+      "first_pts": 19701.031822222223,
+      "duration_s": 70.17,
+      "age_basis": "encoder wall-clock PTS to client decode; excludes source processing"
+    }
+  ],
+  "camera_count": 3,
+  "cameras": [
+    {
+      "id": "07f2d1b1-d7f1-4a01-aa90-4810af95d7a8",
+      "source_camera_id": "cam-3",
+      "enabled": true,
+      "connectivity": "online",
+      "fps": 11.2
+    },
+    {
+      "id": "4606650c-66ae-46ea-aee2-df0084034e68",
+      "source_camera_id": "cam-1",
+      "enabled": true,
+      "connectivity": "offline",
+      "fps": null
+    },
+    {
+      "id": "a2533321-32bd-4d09-8c3c-c2a3ff695a51",
+      "source_camera_id": "cam-2",
+      "enabled": true,
+      "connectivity": "online",
+      "fps": 15.0
+    }
+  ],
+  "capacity_verified": {
+    "sandbox": "safeguard-unified-16",
+    "id": "sbx_001ma1zqcgm96bcwwn0b5kq5ee8",
+    "cpus": 16,
+    "memory_mib": 32768,
+    "yolo_workers": 6,
+    "threads_per_worker": 2
+  },
+  "limitations": [
+    "Decoded on laptop, not Android rendering benchmark.",
+    "Camera source 640x480; two active physical feeds; comparison used cam-3.",
+    "WSS age starts at SBX received_at_ms; H264 age starts at encoder PTS; these are different clock points.",
+    "Initial direct FFmpeg HTTP client could not connect; authenticated urllib TLS stream plus PyAV decode succeeded.",
+    "Comparison uses unique decoded frames and excludes startup from FPS denominator."
+  ]
+}

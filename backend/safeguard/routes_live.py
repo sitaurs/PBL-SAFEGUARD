@@ -1,4 +1,4 @@
-"""Camera-scoped live WebSocket. ACK after Android display propagates to the SBX producer."""
+"""Authorized camera live stream with independent producer and phone flow control."""
 import asyncio
 import json
 import time
@@ -14,6 +14,7 @@ from .config import get_settings
 from .db import session_factory
 from .deps import current_user, scoped
 from .errors import ApiError
+from .live_flow import LiveWindow
 
 router = APIRouter()
 
@@ -49,6 +50,11 @@ async def live(ws: WebSocket, camera_id: uuid.UUID):
         return
     await ws.accept()
     try:
+        window = int(ws.query_params.get('window', '4'))
+    except ValueError:
+        window = 4
+    flow = LiveWindow(window)
+    try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None,connect=5)) as http:
             async with http.ws_connect(base+'/api/admin/live/'+camera,headers=headers,
                     max_msg_size=inference.MAX_PACKET,compress=0,heartbeat=20) as upstream:
@@ -67,20 +73,23 @@ async def live(ws: WebSocket, camera_id: uuid.UUID):
                                 except (ValueError, KeyError, struct.error):
                                     pass
                                 continue
-                            await ws.send_bytes(message.data)
+                            flow.offer(meta['seq'], message.data)
+                            await upstream.send_json({'type':'frame_ack','camera':camera,'seq':meta['seq']})
                         elif message.type in (aiohttp.WSMsgType.CLOSED,aiohttp.WSMsgType.ERROR):
                             break
                 async def from_android():
                     while True:
                         data=await ws.receive_json()
                         if data.get('type')=='frame_ack' and type(data.get('seq')) is int:
-                            await upstream.send_json({'type':'frame_ack','camera':camera,'seq':data['seq']})
+                            flow.acknowledge(data['seq'])
+                async def to_android():
+                    await flow.run(ws.send_bytes)
                 async def recheck():
                     while True:
                         await asyncio.sleep(10)
                         if await asyncio.to_thread(authorize,ws.scope,camera_id) != camera:
                             raise ApiError(403,"FORBIDDEN")
-                tasks=[asyncio.create_task(f()) for f in (from_sbx,from_android,recheck)]
+                tasks=[asyncio.create_task(f()) for f in (from_sbx,from_android,to_android,recheck)]
                 try:
                     done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
                     for t in done:t.result()

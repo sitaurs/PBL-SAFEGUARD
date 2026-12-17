@@ -21,13 +21,14 @@ final class LiveCamera {
     private final ExecutorService connector=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     private volatile WebSocket socket;
-    private long lastFrame, windowStart=SystemClock.elapsedRealtime();
+    private long lastFrame, windowStart;
+    private long connectionAt;
     private int frames,retries;
     private boolean firstConnection=true;
     private final Runnable reconnect=this::connect;
     private final Runnable watchdog=new Runnable(){public void run(){
         if(stopped)return;
-        if(lastFrame==0||SystemClock.elapsedRealtime()-lastFrame>4000){image.setImageDrawable(null);status.setText("Menunggu frame live SBX…");}
+        if(lastFrame==0||SystemClock.elapsedRealtime()-lastFrame>4000){status.setText("Menunggu gambar terbaru…");if(SystemClock.elapsedRealtime()-Math.max(lastFrame,connectionAt)>8000&&socket!=null){socket.cancel();retry(socket);}}
         ui.postDelayed(this,1000);
     }};
     LiveCamera(ApiClient api,String id,ImageView image,TextView status){
@@ -36,7 +37,7 @@ final class LiveCamera {
     private void connect(){
         if(stopped)return;
         boolean refreshSession=!firstConnection;firstConnection=false;
-        status.setText("Menghubungkan live SBX…");
+        connectionAt=SystemClock.elapsedRealtime();windowStart=0;frames=0;status.setText("Menghubungkan live…");
         connector.execute(()->{try{
             WebSocket ws=api.openLive(id,new WebSocketListener(){
                 @Override public void onOpen(WebSocket ws,Response response){
@@ -59,20 +60,20 @@ final class LiveCamera {
                         o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(packet,4+n,packet.length-4-n,o);
                         if(o.outWidth!=w||o.outHeight!=h)throw new IOException("Dimensi frame berbeda.");
                         o.inJustDecodeBounds=false;Bitmap bitmap=BitmapFactory.decodeByteArray(packet,4+n,packet.length-4-n,o);
-                        if(bitmap==null)throw new IOException("Frame tidak dapat dibaca.");draw(bitmap,meta);long seq=meta.getLong("seq");
+                        if(bitmap==null)throw new IOException("Frame tidak dapat dibaca.");draw(bitmap,meta);bitmap.prepareToDraw();long seq=meta.getLong("seq");
                         ui.post(()->{
                             if(stopped||socket!=ws)return;
                             if(SystemClock.elapsedRealtime()-arrived<2000){
-                                image.setImageBitmap(bitmap);lastFrame=SystemClock.elapsedRealtime();retries=0;frames++;
-                                long elapsed=lastFrame-windowStart;double fps=frames*1000.0/Math.max(1,elapsed);
-                                status.setText(String.format(java.util.Locale.ROOT,"LIVE SBX • %.1f fps • frame %d • bbox deteksi",fps,seq));
-                                if(elapsed>3000){frames=0;windowStart=lastFrame;}
+                                image.setImageBitmap(bitmap);lastFrame=SystemClock.elapsedRealtime();retries=0;if(windowStart==0)windowStart=lastFrame;frames++;
+                                long elapsed=lastFrame-windowStart;double fps=elapsed<500?0:(frames-1)*1000.0/Math.max(1,elapsed);
+                                status.setText(String.format(java.util.Locale.ROOT,"LIVE · %.1f fps · frame %d",fps,seq));
+                                if(elapsed>3000){frames=1;windowStart=lastFrame;}
                             }
                             ws.send(ApiClient.json("type","frame_ack","seq",seq).toString());
                         });
                     }catch(Exception ex){ws.close(1002,"Invalid frame");}
                 }
-                @Override public void onFailure(WebSocket ws,Throwable e,Response r){retry(ws);}
+                @Override public void onFailure(WebSocket ws,Throwable e,Response r){if(r!=null&&r.code()==403){ui.post(()->{if(!stopped)status.setText("Kamera tidak aktif atau akses ditolak.");});return;}retry(ws);}
                 @Override public void onClosed(WebSocket ws,int code,String reason){retry(ws);}
                 @Override public void onClosing(WebSocket ws,int code,String reason){ws.close(code,reason);}
             },refreshSession);

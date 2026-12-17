@@ -1,0 +1,70 @@
+package com.example.monitoringsafeguard;
+
+import android.content.Context;
+import android.os.*;
+import android.widget.TextView;
+import androidx.media3.common.*;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.*;
+import androidx.media3.ui.PlayerView;
+import com.example.monitoringsafeguard.api.ApiClient;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Bounded native H.264 playback; reconnect refreshes authorization and origin. */
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
+final class VideoCamera {
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private final ExecutorService connector=Executors.newSingleThreadExecutor();
+    private final Context context;
+    private final ApiClient api;
+    private final String camera;
+    private final PlayerView view;
+    private final TextView status;
+    private ExoPlayer player;
+    private volatile boolean stopped;
+    private int retries,lastCount;
+    private long lastCountAt;
+    private final Runnable reconnect=()->connect(true);
+    private final Runnable meter=new Runnable(){public void run(){
+        if(stopped)return;
+        if(player!=null&&player.getPlaybackState()==Player.STATE_READY){
+            androidx.media3.exoplayer.DecoderCounters counters=player.getVideoDecoderCounters();
+            if(counters!=null){counters.ensureUpdated();long at=SystemClock.elapsedRealtime();int count=counters.renderedOutputBufferCount;
+                if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video H.264 · %.1f fps",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt)));
+                if(count>lastCount)retries=0;lastCount=count;lastCountAt=at;
+            }
+        }
+        ui.postDelayed(this,1000);
+    }};
+    VideoCamera(Context c,ApiClient api,String id,PlayerView view,TextView status){
+        context=c;this.api=api;camera=id;this.view=view;this.status=status;
+        view.setUseController(false);view.setKeepContentOnPlayerReset(false);ui.post(meter);connect(false);
+    }
+    private void connect(boolean refresh){
+        if(stopped)return;status.setText(refresh?"Menyambungkan ulang video…":"Menyiapkan video H.264…");
+        connector.execute(()->{try{
+            if(refresh)api.refreshMediaSession();
+            if(!api.media(camera).optBoolean("video_available"))throw new java.io.IOException("Video belum tersedia. Gunakan Live cepat.");
+            String url=api.mediaUrl(camera,"/video.ts"),authorization=api.mediaAuthorization();
+            ui.post(()->{
+                if(stopped)return;releasePlayer();
+                DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setDefaultRequestProperties(Collections.singletonMap("Authorization",authorization)).setConnectTimeoutMs(10000).setReadTimeoutMs(7000).setAllowCrossProtocolRedirects(false);
+                DefaultLoadControl buffer=new DefaultLoadControl.Builder().setBufferDurationsMs(150,650,100,150).setPrioritizeTimeOverSizeThresholds(true).build();
+                player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);
+                player.addListener(new Player.Listener(){
+                    public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video H.264":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
+                    public void onPlayerError(PlaybackException error){retry();}
+                });
+                MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build();
+                player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(http).createMediaSource(item));player.prepare();player.play();
+            });
+        }catch(Exception e){ui.post(()->{if(!stopped){status.setText(e.getMessage());retry();}});}});
+    }
+    private void retry(){
+        if(stopped)return;ui.removeCallbacks(reconnect);releasePlayer();
+        status.setText("Video terputus · menyambungkan ulang…");ui.postDelayed(reconnect,Math.min(10000,1000L<<Math.min(retries++,3)));
+    }
+    private void releasePlayer(){view.setPlayer(null);if(player!=null){player.release();player=null;}lastCount=0;lastCountAt=0;}
+    void stop(){stopped=true;connector.shutdownNow();ui.removeCallbacksAndMessages(null);releasePlayer();}
+}

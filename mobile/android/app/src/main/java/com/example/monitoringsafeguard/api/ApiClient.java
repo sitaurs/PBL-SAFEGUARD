@@ -35,6 +35,7 @@ public final class ApiClient {
     private final OkHttpClient http;
     private final Object refreshLock = new Object(), mutationLock = new Object();
     private volatile Call imageCall;
+    private final java.util.concurrent.ConcurrentHashMap<String,JSONObject> mediaRoutes=new java.util.concurrent.ConcurrentHashMap<>();
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     public ApiClient(String origin,Vault vault,boolean allowLoopback) {
         base=HttpUrl.get(origin);
@@ -258,13 +259,31 @@ public final class ApiClient {
             return new Picture(bytes,r.header("ETag"),captured);
         } finally { imageCall=null; }
     }
+    public JSONObject media(String camera) throws IOException {
+        JSONObject cached=mediaRoutes.get(camera);if(cached!=null&&System.currentTimeMillis()-cached.optLong("cached_at")<60000)return cached;
+        JSONObject route;
+        try{route=get("/api/v1/cameras/"+camera+"/media",null);}catch(Failure e){if(e.status!=404)throw e;route=json("origin","","video_available",false);}
+        String origin=route.optString("origin","");
+        if(!origin.isEmpty()){
+            HttpUrl target;try{target=HttpUrl.get(origin);}catch(Exception e){throw new IOException("Tujuan live tidak valid.");}
+            if(!target.isHttps()||target.port()!=443||!target.username().isEmpty()||!target.password().isEmpty()||!target.encodedPath().equals("/")||target.query()!=null||target.fragment()!=null)throw new IOException("Tujuan live tidak aman.");
+            // An authenticated backend chooses the media origin. Tokens are sent
+            // only to this explicit origin, never to an arbitrary redirect.
+        }
+        try{route.put("cached_at",System.currentTimeMillis());}catch(JSONException e){throw new IOException(e);}
+        mediaRoutes.put(camera,route);return route;
+    }
+    public String mediaUrl(String camera,String suffix) throws IOException {
+        JSONObject route=media(camera);String origin=route.optString("origin","");if(origin.isEmpty())origin=base.toString();
+        return origin.replaceAll("/+$","")+"/api/v1/cameras/"+camera+suffix;
+    }
+    public String mediaAuthorization() throws IOException{return "Bearer "+access();}
+    public void refreshMediaSession() throws IOException{get("/api/v1/me",null);mediaRoutes.clear();}
     public WebSocket openLive(String camera,WebSocketListener listener,boolean refreshSession) throws IOException {
         if(!camera.matches("[0-9a-fA-F-]{36}"))throw new IOException("Identitas kamera tidak valid.");
-        // The camera screen already loaded and authorized its camera. Refresh the
-        // session only on reconnect, then let the live route authorize the stream.
-        if(refreshSession)get("/api/v1/me",null);
-        Request request=new Request.Builder().url(url("/api/v1/cameras/"+camera+"/live",null))
-                .header("Authorization","Bearer "+access()).build();
+        if(refreshSession)refreshMediaSession();
+        Request request=new Request.Builder().url(mediaUrl(camera,"/live?window=4"))
+                .header("Authorization",mediaAuthorization()).build();
         return http.newBuilder().readTimeout(0,TimeUnit.SECONDS).callTimeout(0,TimeUnit.SECONDS)
                 .pingInterval(20,TimeUnit.SECONDS).build().newWebSocket(request,listener);
     }

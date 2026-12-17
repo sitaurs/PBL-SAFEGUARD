@@ -5,14 +5,14 @@
     android:orientation="vertical">
     <com.google.android.material.appbar.MaterialToolbar android:id="@+id/toolbar"
         android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
-        android:background="@color/primary" app:title="@string/app_name" app:titleTextColor="@color/white" />
+        android:background="@color/white" app:title="@string/app_name" app:titleTextColor="@color/primary" />
     <TextView android:id="@+id/tv_user_greeting" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:paddingHorizontal="16dp" android:paddingVertical="10dp"
-        android:background="#1E293B" android:textColor="@color/white" android:textSize="13sp" />
+        android:layout_height="wrap_content" android:paddingHorizontal="16dp" android:paddingVertical="4dp"
+        android:background="@color/white" android:textColor="@color/text_secondary" android:textSize="13sp" />
     <TextView android:id="@+id/mode_banner" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp" android:paddingVertical="8dp" android:background="#FEF3C7"
+        android:paddingHorizontal="16dp" android:paddingVertical="5dp" android:background="#EAF2E4"
         android:text="@string/backend_banner"
-        android:textColor="#78350F" android:textSize="12sp" />
+        android:textColor="#426342" android:textSize="12sp" />
     <ScrollView android:id="@+id/content_scroll" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
         <LinearLayout android:id="@+id/content_body" android:layout_width="match_parent"
@@ -20,6 +20,6 @@
     </ScrollView>
     <com.google.android.material.bottomnavigation.BottomNavigationView android:id="@+id/bottom_navigation"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@color/white"
-        app:itemIconTint="@color/primary" app:itemTextColor="@color/primary"
+        app:itemIconTint="@color/nav_item" app:itemTextColor="@color/nav_item" app:itemActiveIndicatorStyle="@style/SafeGuard.NavIndicator"
         app:labelVisibilityMode="labeled" app:menu="@menu/bottom_nav_menu" />
 </LinearLayout>

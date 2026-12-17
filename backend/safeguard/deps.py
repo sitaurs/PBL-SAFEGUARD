@@ -41,9 +41,11 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> Ctx:
     if not parsed:
         raise ApiError(401, 'UNAUTHENTICATED')
     user_id, sid = parsed
-    sess = db.get(m.AuthSession, sid)
-    user = db.get(m.User, user_id)
-    if sess is None or sess.revoked_at is not None or sess.user_id != user_id or user is None or not user.active:
+    # Validate session ownership, revocation and user state in one database RTT.
+    user = db.scalar(select(m.User).join(m.AuthSession, m.AuthSession.user_id == m.User.id).where(
+        m.User.id == user_id, m.User.active.is_(True), m.AuthSession.id == sid,
+        m.AuthSession.revoked_at.is_(None)))
+    if user is None:
         raise ApiError(401, 'UNAUTHENTICATED')
     areas = None
     if user.role != 'admin':

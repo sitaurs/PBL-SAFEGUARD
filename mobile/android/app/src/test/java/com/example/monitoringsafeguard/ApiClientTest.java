@@ -128,6 +128,7 @@ public class ApiClientTest {
     }
     @Test public void liveUsesAuthenticatedWebSocketAndReceivesPushFrames()throws Exception{
         CountDownLatch received=new CountDownLatch(1);
+        server.enqueue(response(200,ApiClient.json("origin","","video_available",false,"preferred","websocket")));
         server.enqueue(new MockResponse().withWebSocketUpgrade(new okhttp3.WebSocketListener(){
             @Override public void onOpen(okhttp3.WebSocket ws,okhttp3.Response response){ws.send(okio.ByteString.of((byte)1,(byte)2));}
             @Override public void onClosing(okhttp3.WebSocket ws,int code,String reason){ws.close(code,reason);}
@@ -139,8 +140,11 @@ public class ApiClientTest {
         },false);
         try{
             assertTrue(received.await(5,TimeUnit.SECONDS));
+            RecordedRequest discovery=server.takeRequest(5,TimeUnit.SECONDS);
+            assertEquals("/api/v1/cameras/00000000-0000-4000-8000-000000000004/media",discovery.getPath());
+            assertEquals("Bearer old-access",discovery.getHeader("Authorization"));
             RecordedRequest upgrade=server.takeRequest(5,TimeUnit.SECONDS);
-            assertEquals("/api/v1/cameras/00000000-0000-4000-8000-000000000004/live",upgrade.getPath());
+            assertEquals("/api/v1/cameras/00000000-0000-4000-8000-000000000004/live?window=4",upgrade.getPath());
             assertEquals("Bearer old-access",upgrade.getHeader("Authorization"));
             assertEquals("websocket",upgrade.getHeader("Upgrade"));
         }finally{ws.cancel();}

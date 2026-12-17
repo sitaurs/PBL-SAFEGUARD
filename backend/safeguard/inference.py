@@ -58,10 +58,26 @@ def annotate(meta, jpeg):
         kind, conf, x1,y1,x2,y2 = obj
         if not 0 <= x1 < x2 <= im.width or not 0 <= y1 < y2 <= im.height:
             continue
-        color = (0,190,255) if kind == 'person' else (40,230,80)
+        if kind == 'person' and meta.get('people'):
+            continue
+        color = (0,190,255) if kind == 'person' else (255,201,40) if kind == 'helmet' else (40,230,80)
         draw.rectangle((x1,y1,x2,y2), outline=color, width=3)
         label = '%s %.0f%%' % (kind, conf*100)
         pos = (x1,max(0,y1-14));draw.rectangle(draw.textbbox(pos,label),fill='black');draw.text(pos,label,fill=color)
+    labels = {'ok': 'APD lengkap', 'no_helmet': 'Tanpa helm',
+              'no_vest': 'Tanpa rompi', 'no_apd': 'Tanpa helm & rompi'}
+    for person in meta.get('people') or []:
+        box = person.get('box') or []
+        state = person.get('status')
+        if len(box) != 4 or state not in labels:
+            continue
+        x1,y1,x2,y2 = box
+        if not 0 <= x1 < x2 <= im.width or not 0 <= y1 < y2 <= im.height:
+            continue
+        color = (40,200,90) if state == 'ok' else (240,70,70)
+        label = labels[state] + ' | orang %.0f%%' % (person.get('conf', 0)*100)
+        draw.rectangle(box, outline=color, width=3)
+        pos = (x1,max(0,y1-14));draw.rectangle(draw.textbbox(pos,label),fill=color);draw.text(pos,label,fill='white')
     draw.rectangle((0,im.height-16,im.width,im.height),fill='black')
     draw.text((3,im.height-14),f"SafeGuard | SBX | frame {meta['seq']} | hasil per frame",fill='white')
     out=BytesIO();im.save(out,format='JPEG',quality=85)

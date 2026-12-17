@@ -39,6 +39,12 @@ public class ApiActivity extends AppCompatActivity {
     private final Set<String> cursors=new HashSet<>();
     private boolean visible,started,needsLogin,previewBusy,initializing;
     private LiveCamera liveCamera;
+    private VideoCamera videoCamera;
+    private ImageStore images;
+    private final LinkedHashMap<String,JSONObject> screenCache=new LinkedHashMap<>();
+    private final LinkedHashMap<String,JSONObject> cameraCache=new LinkedHashMap<>();
+    private final LinkedHashMap<String,JSONObject> incidentCache=new LinkedHashMap<>();
+    private final Map<String,Long> cacheTimes=new HashMap<>();
     private ImageView previewImage;
     private TextView previewStatus;
     private ApiClient.Picture cached;
@@ -49,12 +55,12 @@ public class ApiActivity extends AppCompatActivity {
         if(!Backend.hasSession(this)) { login();return; }
         api=Backend.client(this);setContentView(R.layout.activity_main);
         body=findViewById(R.id.content_body);banner=findViewById(R.id.mode_banner);
-        banner.setText("Data backend • "+okhttp3.HttpUrl.get(api.origin()).host());
+        banner.setText("Menghubungkan pemantauan…");
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main),(v,insets)->{
             Insets bars=insets.getInsets(WindowInsetsCompat.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         MaterialToolbar toolbar=findViewById(R.id.toolbar);
-        toolbar.setNavigationIcon(R.drawable.ic_refresh);toolbar.setNavigationIconTint(android.graphics.Color.WHITE);
+        toolbar.setNavigationIcon(R.drawable.ic_refresh);toolbar.setNavigationIconTint(Ui.PRIMARY);
         toolbar.setNavigationContentDescription("Muat ulang data");toolbar.setNavigationOnClickListener(v->initialize());
         nav=findViewById(R.id.bottom_navigation);
         nav.setOnItemSelectedListener(item->{ section=item.getItemId();incidentId=null;cameraId=null;load();return true; });
@@ -100,13 +106,13 @@ public class ApiActivity extends AppCompatActivity {
     @Override protected void onStop() {
         visible=false;initializing=false;generation++;stopPreview();super.onStop();
     }
-    @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();super.onDestroy();}
+    @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();if(images!=null)images.close();super.onDestroy();}
     private void header() {
-        ((TextView)findViewById(R.id.tv_user_greeting)).setText(me.optString("display_name")+" • "+me.optString("role")+
-                "\nArea: "+Ui.join(areas.values()));
+        ((TextView)findViewById(R.id.tv_user_greeting)).setText("Halo, "+me.optString("display_name")+"  ·  "+me.optString("role").toUpperCase(java.util.Locale.ROOT));
+        if(images==null)images=new ImageStore(this,api,me.optString("id"));
     }
     private void login() {
-        needsLogin=true;if(api!=null)try{api.clearLocalSession();}catch(IOException ignored){}
+        needsLogin=true;if(images!=null)images.clear();screenCache.clear();cameraCache.clear();incidentCache.clear();if(api!=null)try{api.clearLocalSession();}catch(IOException ignored){}
         if(!visible&&started)return;
         startActivity(new Intent(this,LoginActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();
@@ -127,15 +133,34 @@ public class ApiActivity extends AppCompatActivity {
         Ui.button(this,body,"Keluar dari perangkat",v->logout());
     }
     private void network(Callable<JSONObject> job,Loaded loaded) {
+        String key=initializing?"":section+"/"+String.valueOf(incidentId)+"/"+period+"/"+new TreeMap<>(incidentFilters);
+        network(key,job,loaded);
+    }
+    private void network(String key,Callable<JSONObject> job,Loaded loaded) {
         int ticket=++generation;stopPreview();body.removeAllViews();
-        Ui.hint(this,body,"Memuat data layanan…");
+        JSONObject cached=key.isEmpty()?null:screenCache.get(key);
+        final boolean showingCache=cached!=null;
+        if(showingCache){
+            try{loaded.accept(new JSONObject(cached.toString()));banner.setText("Data tersimpan · diperbarui "+shortTime(cacheTimes.getOrDefault(key,0L))+" · menyegarkan…");}
+            catch(Exception ex){screenCache.remove(key);body.removeAllViews();loading();}
+        }else{banner.setText("Mengambil pembaruan…");loading();}
         worker.execute(()->{
             try {JSONObject value=job.call();runOnUiThread(()->{
                 if(isDestroyed()||ticket!=generation)return;
+                if(!key.isEmpty()){screenCache.put(key,value);cacheTimes.put(key,System.currentTimeMillis());while(screenCache.size()>30)screenCache.remove(screenCache.keySet().iterator().next());}
                 body.removeAllViews();
-                try {loaded.accept(value);} catch(Exception ex){error(ex);}
-            });} catch(Exception ex) {runOnUiThread(()->{if(!isDestroyed()&&ticket==generation)error(ex);});}
+                try {loaded.accept(value);banner.setText("Diperbarui "+shortTime(System.currentTimeMillis()));} catch(Exception ex){error(ex);}
+            });} catch(Exception ex) {runOnUiThread(()->{if(!isDestroyed()&&ticket==generation){
+                if(ex instanceof ApiClient.Failure&&((ApiClient.Failure)ex).status==401)error(ex);
+                else if(showingCache)banner.setText("Koneksi terputus · data tersimpan, belum diperbarui");
+                else error(ex);
+            }});}
         });
+    }
+    private static String shortTime(long at){return new java.text.SimpleDateFormat("HH.mm",java.util.Locale.ROOT).format(new java.util.Date(at));}
+    private void loading(){
+        Ui.title(this,body,"Menyiapkan pemantauan");Ui.hint(this,body,"Mengambil kondisi terbaru dari area kamu.");
+        for(int n=0;n<3;n++){LinearLayout c=Ui.card(this,body);Ui.text(this,c,"• • •",22,Ui.LINE,true);Ui.hint(this,c,"Memuat…");}
     }
     private static String cursor(JSONObject page) throws IOException {
         JSONObject meta=page.optJSONObject("page");
@@ -156,19 +181,22 @@ public class ApiActivity extends AppCompatActivity {
         else network(()->api.get("/api/v1/dashboard",Collections.singletonMap("timezone",TimeZone.getDefault().getID())),this::dashboard);
     }
     private void dashboard(JSONObject d) {
-        Ui.title(this,body,"Ringkasan area");
-        Ui.hint(this,body,d.optString("date")+" • "+d.optString("timezone"));
-        metric("Deteksi masih aktif",d.optInt("incidents_active"),Ui.RED);
-        metric("Insiden dimulai hari ini",d.optInt("incidents_today"),Ui.INK);
-        metric("Kamera online",d.optInt("cameras_online"),Ui.GREEN);
-        metric("Kamera offline",d.optInt("cameras_offline"),Ui.AMBER);
-        metric("Status kamera belum diketahui",d.optInt("cameras_unknown"),Ui.MUTED);
-        metric("Monitoring tidak tersedia",d.optInt("monitoring_unavailable"),Ui.RED);
-        Ui.hint(this,body,"Kamera online belum tentu sedang menjalankan inferensi. Pelanggaran aktif tetap dihitung walaupun penanganan selesai.");
+        LinearLayout hero=Ui.card(this,body);hero.setBackground(Ui.background(Ui.PRIMARY,18,this));
+        Ui.text(this,hero,"SAFEGUARD  /  PEMANTAUAN APD",11,Ui.LIME,true);
+        Ui.text(this,hero,d.optInt("cameras_online")+" kamera online",30,android.graphics.Color.WHITE,true);
+        Ui.text(this,hero,areas.size()==1?Ui.join(areas.values()):areas.size()+" area terdaftar",13,0xffd4e4d4,false);
+        Ui.title(this,body,"\nKondisi hari ini");
+        LinearLayout row=Ui.row(this,body);metricTile(row,"Insiden hari ini",d.optInt("incidents_today"),Ui.INK);metricTile(row,"Masih aktif",d.optInt("incidents_active"),Ui.RED);
+        row=Ui.row(this,body);metricTile(row,"Kamera offline",d.optInt("cameras_offline"),Ui.AMBER);metricTile(row,"Belum terpantau",d.optInt("monitoring_unavailable"),Ui.MUTED);
+        Ui.title(this,body,"\nAkses cepat");
+        Ui.button(this,body,"Buka monitoring kamera  →",v->nav.setSelectedItemId(R.id.nav_cameras));
+        Ui.button(this,body,"Lihat insiden & penanganan  →",v->nav.setSelectedItemId(R.id.nav_incidents));
+        Ui.hint(this,body,"\nKamera online menunjukkan koneksi perangkat. Status inferensi terlihat pada masing-masing kamera.");
     }
-    private void metric(String label,int value,int color) {
-        LinearLayout c=Ui.card(this,body);Ui.text(this,c,String.valueOf(value),27,color,true);Ui.hint(this,c,label);
+    private void metricTile(LinearLayout row,String label,int value,int color){
+        LinearLayout tile=Ui.column(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(0,Ui.dp(this,6),Ui.dp(this,8),Ui.dp(this,6));tile.setLayoutParams(lp);tile.setPadding(Ui.dp(this,16),Ui.dp(this,16),Ui.dp(this,12),Ui.dp(this,16));tile.setBackground(Ui.background(android.graphics.Color.WHITE,18,this));row.addView(tile);Ui.text(this,tile,String.valueOf(value),30,color,true);Ui.hint(this,tile,label);
     }
+    private void metric(String label,int value,int color) {LinearLayout c=Ui.card(this,body);Ui.text(this,c,String.valueOf(value),27,color,true);Ui.hint(this,c,label);}
     private static String ppe(String type) {
         return "no_helmet".equals(type)?"Tanpa helm":"no_vest".equals(type)?"Tanpa rompi":"Pelanggaran helm dan rompi";
     }
@@ -208,24 +236,31 @@ public class ApiActivity extends AppCompatActivity {
         boolean incidents=section==R.id.nav_incidents;
         String path=incidents?"/api/v1/incidents":"/api/v1/cameras";
         Map<String,String> query=new LinkedHashMap<>(incidents?incidentFilters:Collections.emptyMap());
-        query.put("limit","20");if(cursor!=null)query.put("cursor",cursor);
-        network(()->api.get(path,query),page->{
+        query.put("limit","20");if(!incidents)query.put("enabled","true");if(cursor!=null)query.put("cursor",cursor);
+        network(path+"/"+new TreeMap<>(query),()->api.get(path,query),page->{
+            if(cursor==null){rows.clear();cursors.clear();}
             JSONArray data=page.getJSONArray("data");
             for(int i=0;i<data.length();i++) {JSONObject row=data.getJSONObject(i);rows.put(row.getString("id"),row);}
             nextCursor=cursor(page);
             if(nextCursor!=null&&!cursors.add(nextCursor))throw new IOException("Cursor halaman berulang.");
             Ui.title(this,body,incidents?"Daftar insiden":"Kamera");
             if(incidents)Ui.button(this,body,"Filter tanggal, area, APD, dan status",v->filters());
-            Ui.hint(this,body,rows.size()+" data dimuat"+(nextCursor!=null?" • masih ada halaman berikutnya":""));
+            Ui.hint(this,body,rows.size()+(incidents?" kejadian":" kamera terdaftar")+(nextCursor!=null?" · geser untuk memuat lainnya":""));
             for(JSONObject row:rows.values()) {
                 LinearLayout card=Ui.card(this,body);
                 if(incidents) {
+                    incidentCache.put(row.optString("id"),row);
+                    final int cardTicket=generation;
+                    JSONObject ev=row.optJSONObject("primary_evidence");
+                    if(ev!=null&&images!=null){ImageView thumbnail=new ImageView(this);thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);thumbnail.setLayoutParams(new LinearLayout.LayoutParams(-1,Ui.dp(this,142)));thumbnail.setBackground(Ui.background(Ui.BG,12,this));card.addView(thumbnail);images.load(ev,thumbnail,null,()->cardTicket==generation&&!isDestroyed());}
                     Ui.text(this,card,ppe(row.optString("violation_type")),18,Ui.INK,true);
                     Ui.hint(this,card,row.optString("area_name")+" • "+row.optString("camera_name")+"\n"+WireTime.display(row.optString("started_at")));
                     Ui.text(this,card,"Deteksi: "+status(row.optString("detection_status"))+" • monitoring: "+status(row.optString("monitoring_status")),14,Ui.RED,true);
-                    Ui.hint(this,card,"Penanganan: "+status(row.optString("handling_status")));
+                    Ui.chip(this,card,status(row.optString("handling_status")),"done".equals(row.optString("handling_status"))?Ui.GREEN:Ui.AMBER);
                     Ui.button(this,card,"Detail insiden",v->{incidentId=row.optString("id");load();});
                 } else {
+                    cameraCache.put(row.optString("id"),row);
+                    Ui.chip(this,card,"online".equals(row.optString("connectivity"))?"● ONLINE":"○ OFFLINE","online".equals(row.optString("connectivity"))?Ui.GREEN:Ui.MUTED);
                     Ui.text(this,card,row.optString("name"),18,Ui.INK,true);
                     Ui.hint(this,card,areas.getOrDefault(row.optString("area_id"),"Area")+" • "+row.optString("source_camera_id"));
                     Ui.text(this,card,"Koneksi: "+status(row.optString("connectivity"))+" • monitoring: "+status(row.optString("monitoring")),14,Ui.INK,true);
@@ -290,7 +325,8 @@ public class ApiActivity extends AppCompatActivity {
     }
     private void loadIncident() {
         final String id=incidentId;
-        network(()->api.get("/api/v1/incidents/"+id,null),this::incident);
+        String key="incident/"+id;if(!screenCache.containsKey(key)&&incidentCache.containsKey(id)){screenCache.put(key,incidentCache.get(id));cacheTimes.put(key,System.currentTimeMillis());}
+        network(key,()->api.get("/api/v1/incidents/"+id,null),this::incident);
     }
     private void incident(JSONObject i) throws Exception {
         String id=i.getString("id");final int ticket=generation;
@@ -304,22 +340,12 @@ public class ApiActivity extends AppCompatActivity {
         if(!i.isNull("ended_at"))Ui.hint(this,body,"Berakhir: "+WireTime.display(i.getString("ended_at"))+" • "+i.optString("end_reason"));
         JSONObject evidence=i.optJSONObject("primary_evidence");
         if(evidence!=null&&"available".equals(i.optString("evidence_status"))) {
-            ImageView picture=new ImageView(this);picture.setAdjustViewBounds(true);picture.setContentDescription("Foto bukti insiden");body.addView(picture);
+            ImageView picture=new ImageView(this);picture.setAdjustViewBounds(true);picture.setContentDescription("Foto bukti insiden");body.addView(picture,Math.min(2,body.getChildCount()));
             TextView status=Ui.text(this,body,"Memuat foto bukti…",13,Ui.MUTED,false);
             Ui.hint(this,body,"Waktu gambar: "+WireTime.display(evidence.getString("captured_at"))+
                     "\nPencocokan: "+("exact_frame".equals(evidence.getString("match_quality"))?"Frame sesuai deteksi":"Frame terdekat dengan waktu deteksi"));
-            String cacheKey=evidence.optString("sha256",evidence.optString("id"));
-            android.graphics.Bitmap cachedPhoto=evidenceCache.get(cacheKey);
-            if(cachedPhoto!=null) {picture.setImageBitmap(cachedPhoto);status.setText("Foto bukti");}
-            else {
-                String path=evidence.getString("content_path");
-                worker.execute(()->{
-                    try {ApiClient.Picture result=api.picture(path,null,false);android.graphics.Bitmap bitmap=decode(result);
-                        if(bitmap==null)throw new IOException("JPEG tidak dapat ditampilkan.");evidenceCache.put(cacheKey,bitmap);
-                        runOnUiThread(()->{if(ticket==generation&&!isDestroyed()) {picture.setImageBitmap(bitmap);status.setText("Foto bukti");}});
-                    } catch(Exception ex) {runOnUiThread(()->{if(ticket==generation&&!isDestroyed())status.setText("Foto belum dapat dimuat.");});}
-                });
-            }
+            picture.setMinimumHeight(Ui.dp(this,220));picture.setBackground(Ui.background(Ui.BG,16,this));
+            if(images!=null)images.load(evidence,picture,status,()->ticket==generation&&!isDestroyed());
         } else Ui.hint(this,body,"Foto bukti: "+i.optString("evidence_status","unavailable"));
         boolean admin="admin".equals(me.optString("role")),pic="pic".equals(me.optString("role"));
         String assignee=i.isNull("assignee_id")?"":i.getString("assignee_id");
@@ -388,7 +414,7 @@ public class ApiActivity extends AppCompatActivity {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
             worker.execute(()->{
                 try {api.mutate(method,path,payload);runOnUiThread(()->{
-                    if(isDestroyed())return;dialog.dismiss();Toast.makeText(this,"Perubahan dikonfirmasi layanan.",Toast.LENGTH_LONG).show();load();
+                    if(isDestroyed())return;dialog.dismiss();screenCache.clear();incidentCache.clear();Toast.makeText(this,"Perubahan dikonfirmasi layanan.",Toast.LENGTH_LONG).show();load();
                 });} catch(Exception ex) {runOnUiThread(()->{
                     if(isDestroyed())return;
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
@@ -465,30 +491,34 @@ public class ApiActivity extends AppCompatActivity {
         });
     }
     private void loadCamera() {
-        network(()->api.get("/api/v1/cameras/"+cameraId,null),camera->{
-            Ui.button(this,body,"Kembali",v->{cameraId=null;load();});
-            Ui.title(this,body,camera.optString("name"));
-            Ui.button(this,body,"Insiden kamera ini",v->{
-                incidentFilters.clear();incidentFilters.put("camera_id",camera.optString("id"));filterPeriod=3;
-                nav.setSelectedItemId(R.id.nav_incidents);
-            });
-            Ui.hint(this,body,"Koneksi: "+status(camera.optString("connectivity"))+" • monitoring: "+status(camera.optString("monitoring")));
-            previewImage=new ImageView(this);previewImage.setAdjustViewBounds(true);previewImage.setMinimumHeight(Ui.dp(this,200));previewImage.setContentDescription("Snapshot kamera");
-            body.addView(previewImage);previewStatus=Ui.text(this,body,"Menunggu snapshot…",14,Ui.MUTED,false);
-            Ui.hint(this,body,"Live dari SBX dengan bbox deteksi. Penetapan insiden menunggu konfirmasi engine STB.");
-            if(visible)pollPreview();
+        final String id=cameraId;final int ticket=++generation;stopPreview();body.removeAllViews();
+        JSONObject known=cameraCache.get(id);
+        Ui.button(this,body,"Kembali ke kamera",v->{cameraId=null;load();});
+        TextView title=Ui.text(this,body,known==null?"Monitoring kamera":known.optString("name"),26,Ui.INK,true);
+        TextView cameraState=Ui.text(this,body,known==null?"Memeriksa kondisi kamera…":cameraStatus(known)+" · memperbarui…",13,Ui.MUTED,false);
+        previewImage=new ImageView(this);previewImage.setAdjustViewBounds(true);previewImage.setMinimumHeight(Ui.dp(this,230));previewImage.setBackgroundColor(0xff10261d);previewImage.setContentDescription("Live kamera");body.addView(previewImage);
+        androidx.media3.ui.PlayerView player=new androidx.media3.ui.PlayerView(this);player.setLayoutParams(new LinearLayout.LayoutParams(-1,Ui.dp(this,260)));player.setVisibility(View.GONE);body.addView(player);
+        previewStatus=Ui.text(this,body,"Menghubungkan live…",13,Ui.GREEN,true);
+        final android.widget.RadioGroup options=new android.widget.RadioGroup(this);options.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.RadioButton ws=new android.widget.RadioButton(this);ws.setText("Live cepat");ws.setId(View.generateViewId());options.addView(ws);
+        android.widget.RadioButton h264=new android.widget.RadioButton(this);h264.setText("Video H.264");h264.setId(View.generateViewId());options.addView(h264);body.addView(options);ws.setChecked(true);
+        options.setOnCheckedChangeListener((group,checked)->{
+            if(liveCamera!=null){liveCamera.stop();liveCamera=null;}if(videoCamera!=null){videoCamera.stop();videoCamera=null;}
+            if(checked==h264.getId()){previewImage.setVisibility(View.GONE);player.setVisibility(View.VISIBLE);videoCamera=new VideoCamera(this,api,id,player,previewStatus);}
+            else{player.setVisibility(View.GONE);previewImage.setVisibility(View.VISIBLE);if(visible)pollPreview();}
         });
+        Ui.hint(this,body,"Gambar dan hasil deteksi dari SBX. Insiden dikonfirmasi oleh engine setelah pengamatan beberapa frame.");
+        Ui.button(this,body,"Lihat insiden kamera ini  →",v->{incidentFilters.clear();incidentFilters.put("camera_id",id);cameraId=null;nav.setSelectedItemId(R.id.nav_incidents);});
+        if(visible)pollPreview();
+        worker.execute(()->{try{JSONObject camera=api.get("/api/v1/cameras/"+id,null);runOnUiThread(()->{if(isDestroyed()||ticket!=generation||!id.equals(cameraId))return;cameraCache.put(id,camera);title.setText(camera.optString("name"));cameraState.setText(cameraStatus(camera));banner.setText("Diperbarui "+shortTime(System.currentTimeMillis()));});}catch(Exception ex){runOnUiThread(()->{if(ticket==generation)cameraState.setText("Status belum diperbarui · "+ex.getMessage());});}});
     }
-    private void pollPreview() {
-        if(!visible||cameraId==null||previewImage==null||liveCamera!=null)return;
-        liveCamera=new LiveCamera(api,cameraId,previewImage,previewStatus);
-    }
-
-    private void stopPreview() {
+    private String cameraStatus(JSONObject camera){return areas.getOrDefault(camera.optString("area_id"),"Area")+" · "+status(camera.optString("connectivity"))+" · "+status(camera.optString("monitoring"));}
+    private void pollPreview(){if(!visible||cameraId==null||previewImage==null||liveCamera!=null||videoCamera!=null)return;liveCamera=new LiveCamera(api,cameraId,previewImage,previewStatus);}
+    private void stopPreview(){
         if(liveCamera!=null){liveCamera.stop();liveCamera=null;}
-        handler.removeCallbacksAndMessages(null);if(api!=null)api.cancelImage();
-        cached=null;previewBusy=false;if(previewImage!=null)previewImage.setImageDrawable(null);
-        previewImage=null;previewStatus=null;
+        if(videoCamera!=null){videoCamera.stop();videoCamera=null;}
+        handler.removeCallbacksAndMessages(null);
+        cached=null;previewBusy=false;previewImage=null;previewStatus=null;
     }
     private void loadReport() {
         long[] range=range(period);Map<String,String> query=new LinkedHashMap<>();

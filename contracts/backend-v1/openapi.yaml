@@ -469,6 +469,12 @@ paths:
           - online
           - offline
           - unknown
+      - name: enabled
+        in: query
+        required: false
+        description: Filter registry aktif; true juga mengabaikan gateway nonaktif.
+        schema:
+          type: boolean
       x-allowed-roles: *id003
   /api/v1/cameras/{camera_id}:
     get:

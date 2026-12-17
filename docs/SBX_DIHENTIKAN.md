@@ -1,5 +1,7 @@
 # SafeGuard cloud sengaja dihentikan
 
+> **Aktif kembali 17 Desember 2026 atas permintaan pengguna, lalu dipindah ke 16 vCPU/32 GiB.** Backend, YOLO, engine dan worker berjalan di `safeguard-unified-16` (`sbx_001ma1zqcgm96bcwwn0b5kq5ee8`). STB mengarah ke sana, cam-2/cam-3 kembali normal. `safeguard-unified-2` sudah stopped dengan seluruh port dicabut. Catatan penghentian di bawah adalah riwayat; lihat `PEMBARUAN_LIVE_APK_20261217.md` untuk hasil migrasi.
+
 Permintaan pengguna: 13 Desember 2026, WIB. Jangan menyalakan kembali sandbox
 SafeGuard sampai pengguna secara eksplisit meminta mengaktifkannya.
 

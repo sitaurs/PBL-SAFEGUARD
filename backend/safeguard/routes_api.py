@@ -91,11 +91,18 @@ def list_areas(cursor: str | None = None, limit: int = Limit, ctx: Ctx = Depends
 @router.get('/cameras')
 def list_cameras(cursor: str | None = None, limit: int = Limit, area_id: uuid.UUID | None = None,
                  connectivity: Literal['online', 'offline', 'unknown'] | None = None,
+                 enabled: bool | None = None,
                  ctx: Ctx = Depends(ANY), db: Session = Depends(get_db)):
     check_area_param(ctx, db, area_id)
     f = _filters(area_id=area_id, connectivity=connectivity)
+    if enabled is not None:
+        f['enabled'] = enabled
     t = now()
     q = select(m.Camera).where(scope_filter(ctx, m.Camera.area_id))
+    if enabled is not None:
+        q = q.where(m.Camera.enabled.is_(enabled))
+        if enabled:
+            q = q.join(m.Gateway).where(m.Gateway.active.is_(True))
     if area_id:
         q = q.where(m.Camera.area_id == area_id)
     if connectivity:
@@ -322,11 +329,12 @@ def incident_notifications(incident_id: uuid.UUID, cursor: str | None = None, li
 
 @router.get('/evidence/{evidence_id}/content')
 def evidence_content(evidence_id: uuid.UUID, ctx: Ctx = Depends(ANY), db: Session = Depends(get_db)):
-    ev = db.get(m.Evidence, evidence_id)
-    if ev is None:
+    row = db.execute(select(m.Evidence, m.Incident.area_id).join(
+        m.Incident, m.Evidence.incident_id == m.Incident.id).where(m.Evidence.id == evidence_id)).first()
+    if row is None:
         raise not_found()
-    inc = db.get(m.Incident, ev.incident_id)
-    scoped(ctx, inc.area_id)  # checked before touching storage
+    ev, area_id = row
+    scoped(ctx, area_id)  # checked before touching storage
     try:
         signed = storage().signed_get(ev.storage_key,get_settings().storage_url_ttl_s)
         if signed:

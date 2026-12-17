@@ -70,14 +70,20 @@ class HttpsStorage:
         if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment:
             raise StorageError('invalid storage origin')
         self.url,self.token=url.rstrip('/'),token
+        import httpx
+        self.client = httpx.Client(timeout=10, follow_redirects=False)
+        from collections import OrderedDict
+        import threading
+        self.cache = OrderedDict()
+        self.cache_lock = threading.Lock()
 
     def request(self,method,key,data=None):
         import re,httpx
         if key!='health' and not re.fullmatch(r'evidence/[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg',key):
             raise StorageError('bad key')
         try:
-            r=httpx.request(method,self.url+'/'+key,headers={'Authorization':'Bearer '+self.token},
-                            content=data,timeout=10,follow_redirects=False)
+            r=self.client.request(method,self.url+'/'+key,headers={'Authorization':'Bearer '+self.token},
+                                  content=data)
             if r.status_code==404:return None
             r.raise_for_status()
             if len(r.content)>5*1024*1024:raise StorageError('oversize object')
@@ -86,7 +92,22 @@ class HttpsStorage:
 
     def put(self,key,data):
         if self.request('PUT',key,data) is None:raise StorageError('storage unavailable')
-    def get(self,key):return self.request('GET',key)
+    def get(self,key):
+        # Evidence UUID keys are immutable. Routes still check current access
+        # and the expected hash/length before returning bytes to any caller.
+        import time
+        with self.cache_lock:
+            hit=self.cache.get(key)
+            if hit and time.monotonic()-hit[0]<300:
+                self.cache.move_to_end(key)
+                return hit[1]
+        data=self.request('GET',key)
+        if data is not None:
+            with self.cache_lock:
+                self.cache[key]=(time.monotonic(),data)
+                while len(self.cache)>128 or sum(len(v[1]) for v in self.cache.values())>32*1024*1024:
+                    self.cache.popitem(last=False)
+        return data
     def check(self):
         try:return self.request('GET','health')==b'ok'
         except StorageError:return False

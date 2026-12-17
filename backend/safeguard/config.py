@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     inference_url: str = ''
     inference_token: str = ''
     inference_gateway_id: str = ''
+    media_origin: str = ''  # optional direct SBX HTTPS origin, never an admin credential
+    video_fps: int = 15
+    video_threads: int = 2
+    video_enabled: bool = False
     storage_backend: str = 'local'
     storage_url: str = ''
     storage_token: str = ''

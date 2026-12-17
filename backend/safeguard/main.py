@@ -13,6 +13,7 @@ from .routes_auth import router as auth_router
 from .routes_edge import router as edge_router
 from .routes_live import router as live_router
 from .routes_control import router as control_router
+from .routes_media import router as media_router
 
 log = logging.getLogger('safeguard.access')
 
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(edge_router)
     app.include_router(live_router)
     app.include_router(control_router)
+    app.include_router(media_router)
     return app
 
 
