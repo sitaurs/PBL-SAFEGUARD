@@ -29,6 +29,10 @@ def test_media_discovery_is_scoped_and_video_disabled(client,w):
         r=client.get('/api/v1/cameras/'+w.cam_a['id']+'/media',headers=w.h(w.viewer_a))
         assert r.status_code==200 and r.json()['preferred']=='websocket'
         assert r.json()['video_available'] is False
+        settings.video_enabled=True
+        active=client.get('/api/v1/cameras/'+w.cam_a['id']+'/media',headers=w.h(w.viewer_a))
+        assert active.status_code==200 and active.json()['preferred']=='h264'
+        settings.video_enabled=False
         assert client.get('/api/v1/cameras/'+w.cam_a['id']+'/video.ts',headers=w.h(w.admin)).status_code==503
     finally:settings.video_enabled=old
 

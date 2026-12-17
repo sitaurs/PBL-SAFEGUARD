@@ -13,7 +13,7 @@ inferensi tidak ditanam pada APK.
 {
   "origin": "https://8000-<id-sandbox>.sbx.sandboxes-cloud.docker.com",
   "video_available": true,
-  "preferred": "websocket",
+  "preferred": "h264",
   "websocket_path": "/api/v1/cameras/<UUID>/live?window=4",
   "video_path": "/api/v1/cameras/<UUID>/video.ts"
 }
@@ -64,8 +64,11 @@ dan tunggu encoder.
 Jika rebuffer menahan kemajuan media terhadap waktu nyata, player sementara
 mempercepat 1,10–1,25× untuk mengejar, kemudian kembali 1×.
 LiveCamera dan VideoCamera berhenti saat layar ditutup; reconnect H.264 mengambil
-ulang sesi/tujuan dan membangun player baru. Transport default APK tetap WSS;
-pengguna dapat memilih Video H.264 pada halaman kamera.
+ulang sesi/tujuan dan membangun player baru. Mulai APK 1.6.2, H.264 dipilih otomatis dan WebSocket menjadi cadangan.
+Cadangan dipilih jika H.264 tidak tersedia, dua kegagalan berturut-turut terjadi,
+tidak ada frame awal selama 8 detik, atau frame berhenti lebih dari 5 detik.
+Pilihan WebSocket diingat per kamera selama Activity hidup; pengguna bisa
+mencoba H.264 lagi. Hanya satu controller transport berjalan per layar.
 
 ## Registry dan cache
 

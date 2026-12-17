@@ -40,6 +40,7 @@ public class ApiActivity extends AppCompatActivity {
     private boolean visible,started,needsLogin,previewBusy,initializing;
     private LiveCamera liveCamera;
     private VideoCamera videoCamera;
+    private final Set<String> webSocketCameras=new HashSet<>();
     private ImageStore images;
     private final LinkedHashMap<String,JSONObject> screenCache=new LinkedHashMap<>();
     private final LinkedHashMap<String,JSONObject> cameraCache=new LinkedHashMap<>();
@@ -500,16 +501,26 @@ public class ApiActivity extends AppCompatActivity {
         androidx.media3.ui.PlayerView player=new androidx.media3.ui.PlayerView(this);player.setLayoutParams(new LinearLayout.LayoutParams(-1,Ui.dp(this,260)));player.setVisibility(View.GONE);body.addView(player);
         previewStatus=Ui.text(this,body,"Menghubungkan live…",13,Ui.GREEN,true);
         final android.widget.RadioGroup options=new android.widget.RadioGroup(this);options.setOrientation(LinearLayout.HORIZONTAL);
-        android.widget.RadioButton ws=new android.widget.RadioButton(this);ws.setText("Live cepat");ws.setId(View.generateViewId());options.addView(ws);
-        android.widget.RadioButton h264=new android.widget.RadioButton(this);h264.setText("Video H.264");h264.setId(View.generateViewId());options.addView(h264);body.addView(options);ws.setChecked(true);
+        android.widget.RadioButton h264=new android.widget.RadioButton(this);h264.setText("Video H.264");h264.setId(View.generateViewId());options.addView(h264);
+        android.widget.RadioButton ws=new android.widget.RadioButton(this);ws.setText("Cadangan WebSocket");ws.setId(View.generateViewId());options.addView(ws);body.addView(options);
+        TextView transportNote=Ui.text(this,body,"Video H.264 dipilih otomatis. Jalur cadangan tersedia bila video sulit dibuka.",12,Ui.MUTED,false);
         options.setOnCheckedChangeListener((group,checked)->{
             if(liveCamera!=null){liveCamera.stop();liveCamera=null;}if(videoCamera!=null){videoCamera.stop();videoCamera=null;}
-            if(checked==h264.getId()){previewImage.setVisibility(View.GONE);player.setVisibility(View.VISIBLE);videoCamera=new VideoCamera(this,api,id,player,previewStatus);}
-            else{player.setVisibility(View.GONE);previewImage.setVisibility(View.VISIBLE);if(visible)pollPreview();}
+            if(checked==h264.getId()){
+                webSocketCameras.remove(id);previewImage.setVisibility(View.GONE);player.setVisibility(View.VISIBLE);
+                transportNote.setText("Video H.264 · jalur utama");
+                if(visible)videoCamera=new VideoCamera(this,api,id,player,previewStatus,()->{
+                    if(isDestroyed()||!visible||ticket!=generation||!id.equals(cameraId)||options.getCheckedRadioButtonId()!=h264.getId())return;
+                    ws.setChecked(true);transportNote.setText("Video H.264 belum tersedia atau tersendat · memakai cadangan WebSocket. Kamu bisa mencoba video lagi.");
+                });
+            }else{
+                webSocketCameras.add(id);player.setVisibility(View.GONE);previewImage.setVisibility(View.VISIBLE);
+                transportNote.setText("WebSocket · jalur cadangan");if(visible)pollPreview();
+            }
         });
+        (webSocketCameras.contains(id)?ws:h264).setChecked(true);
         Ui.hint(this,body,"Gambar dan hasil deteksi dari SBX. Insiden dikonfirmasi oleh engine setelah pengamatan beberapa frame.");
         Ui.button(this,body,"Lihat insiden kamera ini  →",v->{incidentFilters.clear();incidentFilters.put("camera_id",id);cameraId=null;nav.setSelectedItemId(R.id.nav_incidents);});
-        if(visible)pollPreview();
         worker.execute(()->{try{JSONObject camera=api.get("/api/v1/cameras/"+id,null);runOnUiThread(()->{if(isDestroyed()||ticket!=generation||!id.equals(cameraId))return;cameraCache.put(id,camera);title.setText(camera.optString("name"));cameraState.setText(cameraStatus(camera));banner.setText("Diperbarui "+shortTime(System.currentTimeMillis()));});}catch(Exception ex){runOnUiThread(()->{if(ticket==generation)cameraState.setText("Status belum diperbarui · "+ex.getMessage());});}});
     }
     private String cameraStatus(JSONObject camera){return areas.getOrDefault(camera.optString("area_id"),"Area")+" · "+status(camera.optString("connectivity"))+" · "+status(camera.optString("monitoring"));}

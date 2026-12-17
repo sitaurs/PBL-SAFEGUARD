@@ -25,7 +25,7 @@ async def media(camera_id: uuid.UUID, request: Request):
         if parsed.scheme != 'https' or parsed.username or parsed.password or parsed.path not in ('', '/') or parsed.query or parsed.fragment:
             raise ApiError(503, 'DEPENDENCY_UNAVAILABLE')
     return {'origin': origin, 'video_available': settings.video_enabled,
-            'preferred': 'websocket',
+            'preferred': 'h264' if settings.video_enabled else 'websocket',
             'websocket_path': f'/api/v1/cameras/{camera_id}/live?window=4',
             'video_path': f'/api/v1/cameras/{camera_id}/video.ts'}
 
