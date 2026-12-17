@@ -70,9 +70,11 @@ async def live_video(camera_id: uuid.UUID, request: Request):
         except asyncio.TimeoutError:
             return
         finally:
+            # Detach before awaiting: ASGI cancellation may interrupt awaits
+            # repeatedly while the client connection is being torn down.
+            stream.detach(queue)
             check.cancel()
             await asyncio.gather(check, return_exceptions=True)
-            stream.detach(queue)
     return StreamingResponse(chunks(), media_type='video/mp2t', headers={
         'Cache-Control': 'private, no-store', 'X-Accel-Buffering': 'no',
         'X-Frame-Source': 'sbx', 'X-Video-Codec': 'h264'})

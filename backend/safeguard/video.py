@@ -36,6 +36,7 @@ class VideoStream:
     def attach(self):
         if self.idle_task:
             self.idle_task.cancel()
+            self.idle_task = None
         queue = asyncio.Queue(maxsize=12)
         self.clients.add(queue)
         if self.task is None or self.task.done():
@@ -44,7 +45,10 @@ class VideoStream:
 
     def detach(self, queue):
         self.clients.discard(queue)
-        if not self.clients and not self.closed:
+        self.schedule_idle()
+
+    def schedule_idle(self):
+        if not self.clients and not self.closed and (self.idle_task is None or self.idle_task.done()):
             self.idle_task = asyncio.create_task(self.stop_when_idle())
 
     async def stop_when_idle(self):
@@ -167,6 +171,7 @@ class VideoStream:
                     while not queue.empty():
                         queue.get_nowait()
                     queue.put_nowait(None)
+            self.schedule_idle()
 
     def stats(self):
         now = time.monotonic()

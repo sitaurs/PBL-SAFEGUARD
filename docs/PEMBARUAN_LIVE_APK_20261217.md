@@ -78,9 +78,9 @@ awal sekarang instan.
 
 ## Validasi dan status akhir
 
-- 59 tes backend utama lulus; 5 tes tambahan lulus untuk filter kamera, scope
+- 59 tes backend utama lulus; 6 tes tambahan lulus untuk filter kamera, scope
   media, bounded ACK window, encoder TS aktual dan pengecekan izin tanpa
-  menghentikan pengiriman video.
+  menghentikan pengiriman video, serta cleanup saat koneksi ASGI dibatalkan.
 - Build Android dan tes unit lulus: 14 tes lulus; 1 smoke test integrasi device
   tidak dijalankan otomatis karena tidak ada perangkat/konfigurasi uji tersebut.
 - APK debug 1.6.0/versionCode 10 memakai application ID dan kunci debug yang sama,

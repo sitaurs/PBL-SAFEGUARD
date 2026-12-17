@@ -119,3 +119,23 @@ class VideoAuthorizationFlowTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await response.body_iterator.aclose();producer.cancel();await asyncio.gather(producer,return_exceptions=True)
             self.assertTrue(stream.detached)
+
+    async def test_asgi_cancellation_detaches_before_cleanup_await(self):
+        import uuid, anyio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from safeguard import routes_media
+        class Stream:
+            def __init__(self):
+                self.ready=asyncio.Event();self.ready.set();self.error=None
+                self.q=asyncio.Queue();self.q.put_nowait(b'frame');self.detached=False
+            def attach(self):return self.q
+            def detach(self,q):self.detached=True
+        stream=Stream()
+        async def disconnected():return False
+        with patch.object(routes_media,'authorize',return_value='cam-test'),patch.object(routes_media.video,'get',return_value=stream),patch.object(routes_media,'get_settings',return_value=SimpleNamespace(video_enabled=True)):
+            response=await routes_media.live_video(uuid.uuid4(),SimpleNamespace(scope={},is_disconnected=disconnected))
+            with anyio.CancelScope() as scope:
+                async for chunk in response.body_iterator:
+                    self.assertEqual(chunk,b'frame');scope.cancel()
+            self.assertTrue(stream.detached)
