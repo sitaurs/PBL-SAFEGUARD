@@ -60,3 +60,21 @@ def test_snapshot_reads_sbx_and_keeps_authorization(client,w,monkeypatch):
         r=client.get('/api/v1/cameras/'+w.cam_a['id']+'/preview',headers=w.h(w.viewer_a))
         assert r.status_code==200 and r.content.startswith(b'\xff\xd8') and calls==['cam-1']
     finally:s.inference_url=old
+
+
+def test_live_rejects_duplicate_active_sources_and_inactive_gateway(w,client):
+    from conftest import idem
+    other=w.post('/api/v1/admin/gateways',{'name':'Gateway lain'}).json()['gateway']
+    duplicate=w.post('/api/v1/admin/cameras',{'gateway_id':other['id'],
+        'source_camera_id':'cam-1','name':'Duplikat','area_id':w.area_a})
+    assert duplicate.status_code==201
+    scope={'type':'http','headers':[(b'authorization',('Bearer '+w.admin).encode())],
+        'method':'GET','path':'/','query_string':b'','server':('testserver',80),
+        'client':('127.0.0.1',1),'scheme':'http'}
+    with pytest.raises(ApiError) as error:authorize(scope,uuid.UUID(w.cam_a['id']))
+    assert error.value.status==503
+    assert client.patch('/api/v1/admin/gateways/'+other['id'],json={'active':False},
+        headers=w.h(w.admin,**idem())).status_code==200
+    assert authorize(scope,uuid.UUID(w.cam_a['id']))=='cam-1'
+    with pytest.raises(ApiError) as error:authorize(scope,uuid.UUID(duplicate.json()['id']))
+    assert error.value.status==403

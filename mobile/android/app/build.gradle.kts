@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.monitoringsafeguard"
         minSdk = 24
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.6.0"
+        versionCode = 11
+        versionName = "1.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

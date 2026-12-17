@@ -25,13 +25,20 @@ final class VideoCamera {
     private volatile boolean stopped;
     private int retries,lastCount;
     private long lastCountAt;
+    private long liveAnchorAt,liveAnchorPosition;
     private final Runnable reconnect=()->connect(true);
     private final Runnable meter=new Runnable(){public void run(){
         if(stopped)return;
         if(player!=null&&player.getPlaybackState()==Player.STATE_READY){
             androidx.media3.exoplayer.DecoderCounters counters=player.getVideoDecoderCounters();
             if(counters!=null){counters.ensureUpdated();long at=SystemClock.elapsedRealtime();int count=counters.renderedOutputBufferCount;
-                if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video H.264 · %.1f fps",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt)));
+                long behind=liveAnchorAt==0?0:(at-liveAnchorAt)-(player.getCurrentPosition()-liveAnchorPosition);
+                // Progressive TS has no manifest live-edge. Preserve the first
+                // frame's wall/media-clock relation so a rebuffer cannot leave
+                // playback permanently behind. Speed up existing frames only.
+                float speed=behind>500?1.25f:behind>150?1.10f:1f;
+                if(Math.abs(player.getPlaybackParameters().speed-speed)>.01f)player.setPlaybackSpeed(speed);
+                if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video H.264 · %.1f fps%s",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt),speed>1?" · mengejar live":""));
                 if(count>lastCount)retries=0;lastCount=count;lastCountAt=at;
             }
         }
@@ -50,14 +57,21 @@ final class VideoCamera {
             ui.post(()->{
                 if(stopped)return;releasePlayer();
                 DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setDefaultRequestProperties(Collections.singletonMap("Authorization",authorization)).setConnectTimeoutMs(10000).setReadTimeoutMs(7000).setAllowCrossProtocolRedirects(false);
-                DefaultLoadControl buffer=new DefaultLoadControl.Builder().setBufferDurationsMs(150,650,100,150).setPrioritizeTimeOverSizeThresholds(true).build();
+                DefaultLoadControl buffer=new DefaultLoadControl.Builder().setBufferDurationsMs(150,400,50,100).setPrioritizeTimeOverSizeThresholds(true).build();
                 player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);
                 player.addListener(new Player.Listener(){
+                    public void onRenderedFirstFrame(){if(!stopped&&player!=null&&liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}
                     public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video H.264":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
                     public void onPlayerError(PlaybackException error){retry();}
                 });
                 MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build();
-                player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(http).createMediaSource(item));player.prepare();player.play();
+                androidx.media3.extractor.DefaultExtractorsFactory extractors=new androidx.media3.extractor.DefaultExtractorsFactory()
+                        .setTsExtractorMode(androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT)
+                        .setTsExtractorTimestampSearchBytes(188*20);
+                // Check load control after small media reads, rather than a large
+                // progressive-download batch that can overshoot the live buffer.
+                player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(http,extractors)
+                        .setContinueLoadingCheckIntervalBytes(188*32).createMediaSource(item));player.prepare();player.play();
             });
         }catch(Exception e){ui.post(()->{if(!stopped){status.setText(e.getMessage());retry();}});}});
     }
@@ -65,6 +79,6 @@ final class VideoCamera {
         if(stopped)return;ui.removeCallbacks(reconnect);releasePlayer();
         status.setText("Video terputus · menyambungkan ulang…");ui.postDelayed(reconnect,Math.min(10000,1000L<<Math.min(retries++,3)));
     }
-    private void releasePlayer(){view.setPlayer(null);if(player!=null){player.release();player=null;}lastCount=0;lastCountAt=0;}
+    private void releasePlayer(){view.setPlayer(null);if(player!=null){player.release();player=null;}lastCount=0;lastCountAt=0;liveAnchorAt=0;liveAnchorPosition=0;}
     void stop(){stopped=true;connector.shutdownNow();ui.removeCallbacksAndMessages(null);releasePlayer();}
 }

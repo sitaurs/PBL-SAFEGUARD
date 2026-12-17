@@ -68,7 +68,7 @@ async def main():
      def readable(self):return True
      def seekable(self):return False
     reader=Reader(response)
-    with response,av.open(reader,format='mpegts',buffer_size=4096,options={'fflags':'nobuffer','flags':'low_delay','probesize':'32768','analyzeduration':'0'}) as container:
+    with response,av.open(reader,format='mpegts',buffer_size=1880,options={'flags':'low_delay','probesize':'1880','analyzeduration':'1','fpsprobesize':'0'}) as container:
      for f in container.decode(video=0):
       now=time.monotonic()
       if f.pts in ptsset:continue

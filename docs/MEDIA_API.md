@@ -43,7 +43,7 @@ bukan timestamp sensor yang tersinkronisasi ujung-ke-ujung.
 ## H.264 melalui HTTPS
 
 `GET {origin}/api/v1/cameras/{UUID}/video.ts`, header Authorization sama.
-Respons `video/mp2t` kontinu: H.264 tanpa B-frame, GOP 15, target 1 Mb/s,
+Respons `video/mp2t` kontinu: H.264 tanpa B-frame, GOP 6, target 1 Mb/s,
 maksimum 1,5 Mb/s, encoder CPU 2 thread. Ini MPEG-TS progressive, bukan HLS.
 Native Media3 di APK menggambar video dengan bbox hasil SBX dan buffer terbatas.
 Label APD menggunakan hasil per-frame YOLO yang sama dengan jalur JPEG;
@@ -58,6 +58,11 @@ menaikkan FPS. Resolusi mengikuti frame sumber; uji saat ini 640×480.
 Konfigurasi backend: `SG_VIDEO_ENABLED=true`, `SG_VIDEO_FPS=15`,
 `SG_VIDEO_THREADS=2`, `SG_MEDIA_ORIGIN=https://...`. Pasang dependency
 requirements/backend-runtime.txt (termasuk binary FFmpeg imageio-ffmpeg).
+Player memulai dari buffer 50 ms, batas buffer normal 400 ms dan memeriksa
+load control setiap 6.016 byte. Header `Server-Timing` memisahkan waktu auth
+dan tunggu encoder.
+Jika rebuffer menahan kemajuan media terhadap waktu nyata, player sementara
+mempercepat 1,10–1,25× untuk mengejar, kemudian kembali 1×.
 LiveCamera dan VideoCamera berhenti saat layar ditutup; reconnect H.264 mengambil
 ulang sesi/tujuan dan membangun player baru. Transport default APK tetap WSS;
 pengguna dapat memilih Video H.264 pada halaman kamera.

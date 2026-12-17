@@ -32,7 +32,9 @@ async def media(camera_id: uuid.UUID, request: Request):
 
 @router.get('/api/v1/cameras/{camera_id}/video.ts')
 async def live_video(camera_id: uuid.UUID, request: Request):
+    started = time.monotonic()
     camera = await asyncio.to_thread(authorize, request.scope, camera_id)
+    authorized_at = time.monotonic()
     if not get_settings().video_enabled:
         raise ApiError(503, 'VIDEO_UNAVAILABLE')
     stream = video.get(camera)
@@ -75,6 +77,8 @@ async def live_video(camera_id: uuid.UUID, request: Request):
             stream.detach(queue)
             check.cancel()
             await asyncio.gather(check, return_exceptions=True)
+    headers_at = time.monotonic()
     return StreamingResponse(chunks(), media_type='video/mp2t', headers={
+        'Server-Timing': f'auth;dur={(authorized_at-started)*1000:.1f}, encoder;dur={(headers_at-authorized_at)*1000:.1f}',
         'Cache-Control': 'private, no-store', 'X-Accel-Buffering': 'no',
         'X-Frame-Source': 'sbx', 'X-Video-Codec': 'h264'})

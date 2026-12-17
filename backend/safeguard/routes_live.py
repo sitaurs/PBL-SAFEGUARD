@@ -7,6 +7,7 @@ import uuid
 import aiohttp
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select, func
+from sqlalchemy.orm import aliased
 from starlette.requests import Request
 
 from . import inference, models as m
@@ -25,17 +26,26 @@ def authorize(scope, camera_id):
         ctx=current_user(request,db)
         if ctx.role not in ('admin','pic','viewer'):
             raise ApiError(403,'FORBIDDEN')
-        c=db.get(m.Camera,camera_id)
-        if c is None:
+        # Session/area validation above and camera/gateway/uniqueness below:
+        # two SQL round trips for admin, three for an area-scoped account.
+        other = aliased(m.Camera)
+        active_matches = select(func.count()).select_from(other).join(
+            m.Gateway, other.gateway_id == m.Gateway.id).where(
+            other.source_camera_id == m.Camera.source_camera_id,
+            other.enabled.is_(True), m.Gateway.active.is_(True)).correlate(m.Camera).scalar_subquery()
+        row = db.execute(select(m.Camera, m.Gateway.active, active_matches).join(
+            m.Gateway, m.Camera.gateway_id == m.Gateway.id).where(m.Camera.id == camera_id)).first()
+        if row is None:
             raise ApiError(404,'NOT_FOUND')
+        c, gateway_active, matches = row
         scoped(ctx,c.area_id)
-        if not c.enabled or not db.get(m.Gateway,c.gateway_id).active:
+        if not c.enabled or not gateway_active:
             raise ApiError(403,'FORBIDDEN')
         configured=get_settings().inference_gateway_id
         if configured and str(c.gateway_id) != configured:
             raise ApiError(503,'DEPENDENCY_UNAVAILABLE')
-        # Existing YOLO ids are global. Reject ambiguous mappings, never expose another gateway's frame.
-        if db.scalar(select(func.count()).select_from(m.Camera).join(m.Gateway).where(m.Camera.source_camera_id==c.source_camera_id, m.Camera.enabled.is_(True), m.Gateway.active.is_(True))) != 1:
+        # Reject ambiguous source IDs without another WAN database round trip.
+        if matches != 1:
             raise ApiError(503,'DEPENDENCY_UNAVAILABLE')
         return c.source_camera_id
 
