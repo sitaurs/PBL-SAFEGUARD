@@ -1,0 +1,47 @@
+{
+  "verified": true,
+  "at": "2026-12-17T17:37:13.119332+00:00",
+  "sandboxes": [
+    {
+      "name": "safeguard-infer-1",
+      "state": "stopped",
+      "ports": [
+        8080
+      ]
+    },
+    {
+      "name": "safeguard-unified-1",
+      "state": "stopped",
+      "ports": [
+        8000,
+        8080
+      ]
+    },
+    {
+      "name": "safeguard-unified-2",
+      "state": "stopped",
+      "ports": []
+    },
+    {
+      "name": "jartel-render",
+      "state": "stopped",
+      "ports": []
+    },
+    {
+      "name": "castorice-compress",
+      "state": "stopped",
+      "ports": []
+    },
+    {
+      "name": "transfer-browser",
+      "state": "stopped",
+      "ports": []
+    },
+    {
+      "name": "safeguard-unified-16",
+      "state": "stopped",
+      "ports": []
+    }
+  ],
+  "manual_resume_only": true
+}
