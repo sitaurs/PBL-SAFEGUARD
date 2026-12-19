@@ -49,6 +49,9 @@ public final class ApiClient {
         readScope.set(scope);try{return action.call();}finally{readScope.remove();}
     }
     private final java.util.concurrent.ConcurrentHashMap<String,JSONObject> mediaRoutes=new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String,Object> mediaLocks=new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String,Long> warmedOrigins=new java.util.concurrent.ConcurrentHashMap<>();
+    private final Object mediaWarmLock=new Object();
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     public ApiClient(String origin,Vault vault,boolean allowLoopback) {
         base=HttpUrl.get(origin);
@@ -59,6 +62,7 @@ public final class ApiClient {
             throw new IllegalArgumentException("Gunakan alamat HTTPS backend tanpa path, akun, atau parameter.");
         this.vault=vault;
         http=new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+                .connectionPool(new ConnectionPool(6,60,TimeUnit.SECONDS))
                 .connectTimeout(8,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(20,TimeUnit.SECONDS).build();
     }
     public String origin() { return base.toString(); }
@@ -132,7 +136,7 @@ public final class ApiClient {
         if(value.optString("access_token").isEmpty()||value.optString("refresh_token").isEmpty()||
                 !"Bearer".equals(value.optString("token_type"))||value.optJSONObject("user")==null)
             throw new IOException("Sesi dari server tidak lengkap.");
-        try { vault.session(value); } catch(IOException ex) { vault.clear();throw ex; }
+        try { vault.session(value);clearMediaPreparation(); } catch(IOException ex) { vault.clear();throw ex; }
     }
     private String access() throws IOException { return vault.session().optString("access_token",""); }
     public boolean hasSession() throws IOException {return !access().isEmpty();}
@@ -241,9 +245,10 @@ public final class ApiClient {
     public void logout() throws IOException {
         try(Response r=authorized("POST","/api/v1/auth/logout",null,null,null,null,false)) {
             if(r.code()!=204)throw failure(r);
-        } finally { vault.clear(); }
+        } finally { vault.clear();clearMediaPreparation(); }
     }
-    public void clearLocalSession() throws IOException { vault.clear(); }
+    public void clearLocalSession() throws IOException { vault.clear();clearMediaPreparation(); }
+    private void clearMediaPreparation(){mediaRoutes.clear();warmedOrigins.clear();}
     private Response pictureResponse(String path,String etag) throws IOException {
         Response response=authorized("GET",path,null,null,null,etag,true);
         if(response.code()!=307)return response;
@@ -287,6 +292,12 @@ public final class ApiClient {
         } finally { imageCall=null; }
     }
     public JSONObject media(String camera) throws IOException {
+        if(!camera.matches("[0-9a-fA-F-]{36}"))throw new IOException("Identitas kamera tidak valid.");
+        synchronized(mediaLocks.computeIfAbsent(camera,key->new Object())){return discoverMedia(camera);}
+    }
+    private JSONObject discoverMedia(String camera) throws IOException {
+        String account=cachedUser().optString("id");
+        if(account.isEmpty())throw new Failure(401,"UNAUTHENTICATED","Silakan masuk kembali.","");
         JSONObject cached=mediaRoutes.get(camera);if(cached!=null&&System.currentTimeMillis()-cached.optLong("cached_at")<60000)return cached;
         JSONObject route;
         try{route=get("/api/v1/cameras/"+camera+"/media",null);}catch(Failure e){if(e.status!=404)throw e;route=json("origin","","video_available",false);}
@@ -298,7 +309,36 @@ public final class ApiClient {
             // only to this explicit origin, never to an arbitrary redirect.
         }
         try{route.put("cached_at",System.currentTimeMillis());}catch(JSONException e){throw new IOException(e);}
+        if(account.isEmpty()||!account.equals(cachedUser().optString("id")))throw new IOException("Sesi kamera berubah.");
         mediaRoutes.put(camera,route);return route;
+    }
+    /** REST and Media3 share this pool. No video bytes are requested by preparation. */
+    public OkHttpClient videoClient(){
+        return http.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(7,TimeUnit.SECONDS).build();
+    }
+    public JSONObject prepareMedia(String camera) throws IOException {
+        JSONObject route=media(camera);String target=route.optString("origin","");
+        if(target.isEmpty()||HttpUrl.get(target).equals(base))return route;
+        // Discovery normally passes through the stable API hostname. Warm the
+        // explicit media hostname too, using its small authenticated JSON route.
+        // Never open video.ts, a WebSocket or an encoder just to warm a card.
+        synchronized(mediaWarmLock){
+            long at=System.nanoTime();Long last=warmedOrigins.get(target);
+            if(last!=null&&at-last<TimeUnit.SECONDS.toNanos(30))return route;
+            String account=cachedUser().optString("id");
+            Request req=new Request.Builder().url(target.replaceAll("/+$","")+"/api/v1/cameras/"+camera+"/media")
+                .header("Authorization",mediaAuthorization()).header("Accept","application/json").build();
+            Call call=http.newBuilder().callTimeout(4,TimeUnit.SECONDS).build().newCall(req);
+            ReadScope scope=readScope.get();if(scope!=null)scope.add(call);
+            try(Response response=call.execute()){
+                if(!response.isSuccessful())throw failure(response);
+                if(!response.header("Content-Type","").startsWith("application/json"))throw new IOException("Respons persiapan kamera tidak valid.");
+                object(new String(read(response,65536),StandardCharsets.UTF_8));
+            }
+            if(account.isEmpty()||!account.equals(cachedUser().optString("id")))throw new IOException("Sesi kamera berubah.");
+            warmedOrigins.put(target,System.nanoTime());
+        }
+        return route;
     }
     public String mediaUrl(String camera,String suffix) throws IOException {
         JSONObject route=media(camera);String origin=route.optString("origin","");if(origin.isEmpty())origin=base.toString();

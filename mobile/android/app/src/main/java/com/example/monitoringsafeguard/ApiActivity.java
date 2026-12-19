@@ -46,6 +46,7 @@ public class ApiActivity extends AppCompatActivity {
     private final Set<String> webSocketCameras=new HashSet<>();
     private ImageStore images;
     private LastFrameStore lastFrames;
+    private CameraPreparation cameraPreparation;
     private SafeGuardRepository repository;
     private String account;
     private boolean bootstrapped,sessionValidated;
@@ -70,6 +71,7 @@ public class ApiActivity extends AppCompatActivity {
     private long lastRefresh;
     private final Runnable updates=new Runnable(){public void run(){
         if(!visible)return;
+        if(cameraPreparation!=null&&section==R.id.nav_cameras&&cameraId==null)cameraPreparation.maintain();
         if(body!=null&&bootstrapped&&!pageBusy&&hasWindowFocus()&&cameraId==null&&refreshJob!=null
                 &&section!=R.id.nav_profile&&section!=R.id.nav_reports&&rows.size()<=20
                 &&SystemClock.elapsedRealtime()-lastRefresh>=3000){
@@ -120,6 +122,7 @@ public class ApiActivity extends AppCompatActivity {
         attachScreen();
         nav.setOnItemSelectedListener(item->{
             if(section==item.getItemId()&&incidentId==null&&cameraId==null)return true;
+            if(cameraPreparation!=null)cameraPreparation.stop();
             section=item.getItemId();incidentId=null;cameraId=null;
             getPreferences(MODE_PRIVATE).edit().putInt("section-"+SafeGuardRepository.scope(api.origin(),account),section).apply();
             attachScreen();return true;
@@ -156,7 +159,7 @@ public class ApiActivity extends AppCompatActivity {
         scrollScope="scroll-"+SafeGuardRepository.scope(api.origin(),account)+"/"+section+"/"+incidentId+"/"+cameraId;
         if(bootstrapped)load();
     }
-    void screenDetached(LinearLayout owner){if(body==owner){generation++;cancelPage();stopPreview();body=null;}}
+    void screenDetached(LinearLayout owner){if(body==owner){generation++;cancelPage();stopPreview();if(cameraPreparation!=null)cameraPreparation.stop();body=null;}}
     void rememberScroll(LinearLayout owner,int y){if(body==owner)rememberScroll(y);}
     void rememberScroll(int y){if(scrollScope!=null)getPreferences(MODE_PRIVATE).edit().putInt(scrollScope,Math.max(0,y)).apply();}
     private void restoreScroll(){
@@ -213,18 +216,20 @@ public class ApiActivity extends AppCompatActivity {
         if(started) {sessionValidated=false;initialize();}
         // A retained repository can return synchronously during onCreate,
         // before this Activity is visible. Start live playback only now.
-        if(bootstrapped&&(started||cameraId!=null))load();started=true;
+        if(bootstrapped&&(started||cameraId!=null||section==R.id.nav_cameras))load();started=true;
     }
     @Override protected void onStop() {
-        visible=false;initializing=false;bootstrapGeneration++;generation++;cancelPage();handler.removeCallbacks(updates);stopPreview();super.onStop();
+        visible=false;initializing=false;bootstrapGeneration++;generation++;cancelPage();handler.removeCallbacks(updates);stopPreview();if(cameraPreparation!=null)cameraPreparation.stop();super.onStop();
     }
-    @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();if(images!=null)images.close();if(lastFrames!=null)lastFrames.close();super.onDestroy();}
+    @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();if(images!=null)images.close();if(lastFrames!=null)lastFrames.close();if(cameraPreparation!=null)cameraPreparation.close();super.onDestroy();}
     private void header() {
         ((TextView)findViewById(R.id.tv_user_greeting)).setText("Halo, "+me.optString("display_name")+"  ·  "+me.optString("role").toUpperCase(java.util.Locale.ROOT));
         if(images==null)images=new ImageStore(this,api,me.optString("id"));
         if(lastFrames==null)lastFrames=new LastFrameStore(this,api.origin(),me.optString("id"));
+        if(cameraPreparation==null)cameraPreparation=new CameraPreparation(api);
     }
     private void login() {
+        if(cameraPreparation!=null)cameraPreparation.close();
         needsLogin=true;generation++;bootstrapGeneration++;if(repository!=null)repository.clear();if(images!=null)images.clear();if(lastFrames!=null)lastFrames.clear();screenCache.clear();cameraCache.clear();incidentCache.clear();if(api!=null)try{api.clearLocalSession();}catch(IOException ignored){}
         if(!visible&&started)return;
         startActivity(new Intent(this,LoginActivity.class)
@@ -392,6 +397,7 @@ public class ApiActivity extends AppCompatActivity {
             Ui.title(this,body,incidents?"Daftar insiden":"Kamera");
             if(incidents)Ui.button(this,body,"Filter tanggal, area, APD, dan status",v->filters());
             Ui.hint(this,body,rows.size()+(incidents?" kejadian":" kamera terdaftar")+(nextCursor!=null?" · geser untuk memuat lainnya":""));
+            int prepared=0;
             for(JSONObject row:rows.values()) {
                 LinearLayout card=Ui.card(this,body);
                 if(incidents) {
@@ -405,15 +411,34 @@ public class ApiActivity extends AppCompatActivity {
                     Ui.chip(this,card,status(row.optString("handling_status")),"done".equals(row.optString("handling_status"))?Ui.GREEN:Ui.AMBER);
                     Ui.button(this,card,"Detail insiden",v->openIncident(row.optString("id")));
                 } else {
+                    final String id=row.optString("id");final int cardTicket=generation;
                     cameraCache.put(row.optString("id"),row);
                     if(repository!=null)repository.save("camera/"+row.optString("id"),row);
+                    FrameLayout imageBox=new FrameLayout(this);imageBox.setBackground(Ui.background(Ui.BG,14,this));
+                    card.addView(imageBox,new LinearLayout.LayoutParams(-1,Ui.dp(this,160)));
+                    ImageView thumbnail=new ImageView(this);thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    imageBox.addView(thumbnail,new FrameLayout.LayoutParams(-1,-1));
+                    TextView posterNote=new TextView(this);posterNote.setText("Belum ada gambar tersimpan");posterNote.setTextColor(Ui.MUTED);posterNote.setTextSize(12);
+                    posterNote.setPadding(Ui.dp(this,10),Ui.dp(this,6),Ui.dp(this,10),Ui.dp(this,6));posterNote.setBackgroundColor(0xeefef8f3);
+                    imageBox.addView(posterNote,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.BOTTOM));
+                    if(lastFrames!=null)lastFrames.load(id,()->!isDestroyed()&&cardTicket==generation,entry->{
+                        if(entry==null)return;thumbnail.setImageBitmap(entry.bitmap);posterNote.setText("Gambar tersimpan · "+cacheTime(entry.at));
+                    });
                     Ui.chip(this,card,status(row.optString("connectivity")).toUpperCase(java.util.Locale.ROOT),"online".equals(row.optString("connectivity"))?Ui.GREEN:Ui.MUTED);
                     Ui.text(this,card,row.optString("name"),18,Ui.INK,true);
                     Ui.hint(this,card,areas.getOrDefault(row.optString("area_id"),"Area")+" • "+row.optString("source_camera_id"));
                     Ui.text(this,card,"Koneksi: "+status(row.optString("connectivity"))+" • monitoring: "+status(row.optString("monitoring")),14,Ui.INK,true);
                     Ui.hint(this,card,"FPS: "+(row.isNull("fps")?"Belum diketahui":row.optString("fps"))+
                             "\nTerakhir terlihat: "+WireTime.display(row.optString("last_seen_at"))+(row.optBoolean("is_stale")?" • data basi":""));
-                    Ui.button(this,card,"Lihat kamera",v->openCamera(row.optString("id")));
+                    TextView access=Ui.text(this,card,"Ketuk kartu untuk membuka live  →",13,Ui.PRIMARY,true);
+                    View clickable=(View)card.getParent();clickable.setClickable(true);clickable.setFocusable(true);
+                    clickable.setContentDescription("Buka live "+row.optString("name"));clickable.setOnClickListener(v->openCamera(id));
+                    if(visible&&cameraPreparation!=null&&"online".equals(row.optString("connectivity"))&&prepared++<3){
+                        access.setText("Menyiapkan akses… · ketuk untuk live  →");
+                        cameraPreparation.prepare(id,()->visible&&!isDestroyed()&&cardTicket==generation,ready->{
+                            access.setText(ready?"Akses disiapkan · ketuk untuk live  →":"Ketuk untuk mencoba live  →");
+                        });
+                    }
                 }
             }
             if(rows.isEmpty())Ui.hint(this,body,"Belum ada data yang sesuai.");

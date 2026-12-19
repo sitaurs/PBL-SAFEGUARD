@@ -4,7 +4,7 @@ import android.content.Context;
 import android.os.*;
 import android.widget.TextView;
 import androidx.media3.common.*;
-import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.*;
 import androidx.media3.ui.PlayerView;
 import com.example.monitoringsafeguard.api.ApiClient;
@@ -62,14 +62,14 @@ final class VideoCamera {
             if(!api.media(camera).optBoolean("video_available")){ui.post(this::fallback);return;}
             String url=api.mediaUrl(camera,"/video.ts"),authorization=api.mediaAuthorization();
             ui.post(()->{
-                if(stopped)return;releasePlayer();
-                DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setDefaultRequestProperties(Collections.singletonMap("Authorization",authorization)).setConnectTimeoutMs(10000).setReadTimeoutMs(7000).setAllowCrossProtocolRedirects(false);
+                if(stopped||fallbackSent)return;releasePlayer();
+                OkHttpDataSource.Factory http=new OkHttpDataSource.Factory(api.videoClient()).setDefaultRequestProperties(Collections.singletonMap("Authorization",authorization));
                 DefaultLoadControl buffer=new DefaultLoadControl.Builder().setBufferDurationsMs(150,400,50,100).setPrioritizeTimeOverSizeThresholds(true).build();
-                player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);
+                player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);final ExoPlayer current=player;
                 player.addListener(new Player.Listener(){
-                    public void onRenderedFirstFrame(){if(!stopped&&player!=null){health.rendered(SystemClock.elapsedRealtime());hasRendered=true;lastFrameWall=System.currentTimeMillis();onFrame.run();ui.postDelayed(()->rememberFrame(false),100);if(liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}}
-                    public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
-                    public void onPlayerError(PlaybackException error){retry();}
+                    public void onRenderedFirstFrame(){if(!stopped&&!fallbackSent&&player==current){health.rendered(SystemClock.elapsedRealtime());hasRendered=true;lastFrameWall=System.currentTimeMillis();onFrame.run();ui.postDelayed(()->{if(player==current)rememberFrame(false);},100);if(liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}}
+                    public void onPlaybackStateChanged(int state){if(stopped||fallbackSent||player!=current)return;status.setText(state==Player.STATE_READY?"LIVE · Video":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
+                    public void onPlayerError(PlaybackException error){if(!stopped&&!fallbackSent&&player==current)retry();}
                 });
                 MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build();
                 androidx.media3.extractor.DefaultExtractorsFactory extractors=new androidx.media3.extractor.DefaultExtractorsFactory()
@@ -78,7 +78,7 @@ final class VideoCamera {
                 // Check load control after small media reads, rather than a large
                 // progressive-download batch that can overshoot the live buffer.
                 player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(http,extractors)
-                        .setContinueLoadingCheckIntervalBytes(188*32).createMediaSource(item));player.prepare();player.play();
+                        .setContinueLoadingCheckIntervalBytes(188*32).createMediaSource(item));health.awaitingFrame(SystemClock.elapsedRealtime());player.prepare();player.play();
             });
         }catch(Exception e){ui.post(()->{if(!stopped){status.setText(e.getMessage());retry();}});}});
     }

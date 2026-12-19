@@ -1,9 +1,10 @@
-# SafeGuard Android 1.5.3 — aplikasi API
+# SafeGuard Android 1.7.1 — aplikasi API
 
 Untuk melanjutkan pengembangan tampilan, mulai dari
-[panduan serah terima UI/UX](HANDOFF_UI_UX.md). Backend cloud sengaja dihentikan
-atas permintaan pemilik; jangan menjalankan deployment hanya untuk membuka
-proyek Android. Lihat [status layanan](../../docs/SBX_DIHENTIKAN.md).
+[panduan serah terima UI/UX](HANDOFF_UI_UX.md). Jangan menjalankan deployment
+hanya untuk membuka proyek Android. [Catatan penghentian layanan](../../docs/SBX_DIHENTIKAN.md)
+merekam kondisi sebelumnya; SBX telah diaktifkan kembali oleh pemilik untuk
+pengujian 1.7.1. Revisi Android ini tidak mengubah atau memulai ulang layanan SBX.
 
 Aplikasi Java native yang seluruh data operasionalnya berasal dari backend.
 Tidak menyediakan akun lokal, pemilih role, OTP lokal, atau data simulasi.
@@ -26,8 +27,9 @@ tidak menggantinya dengan data contoh. Password dan token gateway tidak ada di A
 - Login, Bearer, refresh terserial, logout, dan sesi terenkripsi Android Keystore.
 - URL backend dapat diganti dari layar masuk; tidak terikat ID sandbox tertentu.
 - Dashboard dan status kamera membedakan koneksi, inferensi dan data basi.
-- Live kamera melalui WebSocket backend dari frame YOLO SBX, dengan ACK setelah
-  frame ditampilkan, reconnect, dan penghentian stream saat layar ditinggalkan.
+- Live kamera mengutamakan H.264 melalui HTTPS, dengan WebSocket dari frame
+  YOLO SBX sebagai jalur alternatif. Keduanya berhenti saat layar ditinggalkan;
+  jalur WebSocket mengirim ACK setelah frame ditampilkan.
 - Endpoint preview snapshot JPEG juga tersedia untuk klien yang membutuhkannya.
 - Foto bukti terautentikasi dengan keterangan kualitas pencocokan frame.
 - Daftar insiden: pagination/dedup, filter tanggal, area, kamera, jenis dan status.
@@ -56,6 +58,43 @@ bridge STB, generator schema dan alat tes berada pada repositori PBL-SAFEGUARD.
 Mock hanya digunakan oleh alat tes di laptop; tidak menjadi mode/fallback aplikasi.
 Build debug mengizinkan HTTP loopback untuk tes USB. Build release memakai HTTPS.
 Tidak ada credential produksi atau Docker PAT dalam sumber.
+
+## Revisi kamera 1.7.1
+
+Tetap Java/XML, versionCode 15. Revisi ini mempertahankan tema oranye/putih
+1.7.0 dan tidak mengubah keputusan deteksi atau pengiriman WhatsApp.
+
+- Reconnect H.264 mendapat anggaran waktu baru setelah pemutaran berhasil.
+  Sebelumnya, waktu percobaan awal tetap terpakai sehingga gangguan setelah
+  menonton lama dapat langsung dianggap gagal. Callback dari player yang sudah
+  dilepas juga diabaikan. Batas pemulihan akses delapan detik dan tunggu frame
+  tiga detik setelah player disiapkan mencegah percobaan berulang tanpa akhir.
+- Halaman Kamera menampilkan kartu bergambar terakhir yang pernah disimpan,
+  lengkap dengan waktu gambar tersebut. Seluruh kartu dapat diketuk. Gambar
+  tersimpan tetap dibedakan dari video live dan belum tersedia sebelum kamera
+  tersebut pernah ditonton.
+- Maksimal tiga kamera online dipersiapkan aksesnya dengan dua worker:
+  penemuan alamat media, autentikasi, dan koneksi HTTPS. Persiapan tidak membuka
+  video, WebSocket, player, atau encoder tersembunyi. Hanya kamera yang diketuk
+  mulai streaming. OkHttp dan Media3 memakai pool koneksi yang sama.
+- Saat halaman Kamera terlihat, hasil persiapan berlaku 30 detik; kegagalan
+  menunggu 15 detik sebelum dicoba lagi. Permintaan yang masih berjalan
+  dibatalkan ketika meninggalkan halaman atau aplikasi masuk background.
+- Animasi masuk bergeser empat dp selama 140 ms; teks langsung terlihat penuh
+  dan tombol langsung dapat ditekan. Pengaturan sistem untuk menonaktifkan
+  animasi tetap dihormati. Gambar terakhir dilepas setelah frame live tampil.
+
+`assembleDebug`, `testDebugUnitTest`, dan `lintDebug` berhasil: 39 tes lulus,
+satu tes kontrak integrasi opsional dilewati, nol lint error, dan 96 lint warning.
+Tes mencakup anggaran reconnect, penggunaan ulang koneksi persiapan oleh video,
+pembatalan persiapan, cache navigasi, serta animasi tanpa menahan interaksi.
+Tidak memakai emulator. HP tidak terhubung saat build; waktu munculnya frame
+di perangkat fisik dan pada jaringan produksi belum diukur untuk revisi ini.
+Persiapan mengurangi pekerjaan sebelum pemutaran, tetapi tidak menjamin frame
+live tampil seketika karena jaringan, encoder, dan decoder tetap berpengaruh.
+
+APK siap pasang: `SafeGuard-1.7.1.apk`. Ukuran, SHA-256, dan hasil pemeriksaan
+tersimpan di [laporan validasi](../../docs/measurements/android-1.7.1-validation.json).
 
 
 ## Revisi UI 1.7.0

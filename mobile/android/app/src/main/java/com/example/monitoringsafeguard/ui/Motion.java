@@ -15,12 +15,16 @@ public final class Motion {
     }
     public static void enter(View view){
         view.animate().cancel();view.setAlpha(1);view.setTranslationY(0);
-        // Content is immediately readable; navigation never waits for a fade-in.
+        if(!enabled(view))return;
+        // Keep text fully opaque and buttons usable from the first frame.
+        view.setTranslationY(Ui.dp(view.getContext(),4));
+        view.animate().translationY(0).setDuration(140)
+            .setInterpolator(new PathInterpolator(.16f,1f,.3f,1f)).start();
     }
     public static void fadeOut(View view){
         view.animate().cancel();
         if(view.getVisibility()!=View.VISIBLE||!enabled(view)){view.setAlpha(1);view.setVisibility(View.GONE);return;}
-        view.animate().alpha(0).setDuration(160).withEndAction(()->{view.setVisibility(View.GONE);view.setAlpha(1);}).start();
+        view.animate().alpha(0).setDuration(140).withEndAction(()->{view.setVisibility(View.GONE);view.setAlpha(1);}).start();
     }
     public static void show(View view){view.animate().cancel();view.setAlpha(1);view.setVisibility(View.VISIBLE);}
 }

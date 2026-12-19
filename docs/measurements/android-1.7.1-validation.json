@@ -1,0 +1,83 @@
+{
+  "version": "1.7.1",
+  "version_code": 15,
+  "test_totals": {
+    "tests": 40,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1
+  },
+  "test_suites": [
+    {
+      "name": "com.example.monitoringsafeguard.ApiClientTest",
+      "tests": "14",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.CachedNavigationTest",
+      "tests": "4",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.PersistentCacheTest",
+      "tests": "5",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.CameraAccessTest",
+      "tests": "4",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.CameraPreparationTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.ReadScopeTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.ApiContractSmokeTest",
+      "tests": "1",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "1"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.MotionTest",
+      "tests": "2",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    },
+    {
+      "name": "com.example.monitoringsafeguard.VideoHealthTest",
+      "tests": "6",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0"
+    }
+  ],
+  "lint_errors": 0,
+  "lint_warnings": 96,
+  "apk": {
+    "name": "SafeGuard-1.7.1.apk",
+    "bytes": 10871281,
+    "sha256": "aa9c6c72e14b145261be7902710ecf451bd850422a378aed9a5e98bd642c0c66"
+  },
+  "device_tested": false
+}
