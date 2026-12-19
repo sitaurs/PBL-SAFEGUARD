@@ -1,5 +1,9 @@
 # SafeGuard cloud sengaja dihentikan
 
+> **18 Desember 2026: pengguna meminta SEMUA SBX dimatikan dan hanya dinyalakan manual saat diperlukan.** `safeguard-unified-16`, `castorice-compress`, dan `transfer-browser` sudah menerima perintah stop dan seluruh port publik ketiganya sudah dicabut. Jangan menjalankan `exec`, `attach`, `run`, `cp`, deployment, atau probe URL sebagai pemeriksaan status. Marker `/home/zamn/.config/safeguard/cloud-stopped.json` aktif kembali; 9 skrip deployment di 3 checkout telah diverifikasi menolak berjalan (exit 3). Cloud schedule dan automasi Codex kosong. `on_timeout` ketiganya adalah `stop`. Flag bawaan `auto_resume` tetap true karena API tidak menyediakan perubahan flag tersebut; rute pemicunya ditutup. Status akhir dan panduan aktivasi manual ada di `/home/zamn/SEM 5/SBX-MANUAL/`. Pemeriksaan akhir 18 Desember 2026 pukul 00.37 WIB mengonfirmasi ketujuh resource berstatus `stopped`; bukti tersimpan di [hasil verifikasi](../results/sbx-stopped-20261218/verified-shutdown.json).
+
+Catatan di bawah adalah riwayat sebelum penghentian terbaru.
+
 > **Aktif kembali 17 Desember 2026 atas permintaan pengguna, lalu dipindah ke 16 vCPU/32 GiB.** Backend, YOLO, engine dan worker berjalan di `safeguard-unified-16` (`sbx_001ma1zqcgm96bcwwn0b5kq5ee8`). STB mengarah ke sana, cam-2/cam-3 kembali normal. `safeguard-unified-2` sudah stopped dengan seluruh port dicabut. Catatan penghentian di bawah adalah riwayat; lihat `PEMBARUAN_LIVE_APK_20261217.md` untuk hasil migrasi.
 
 Permintaan pengguna: 13 Desember 2026, WIB. Jangan menyalakan kembali sandbox
