@@ -54,11 +54,13 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
+from pathlib import Path
 
 from aiohttp import ClientError, ClientTimeout, ClientSession, WSMsgType, web
 
 import nodes
 import image_enhance
+from alarm_mode import AlarmMode
 from frame_archive import FrameArchive
 from inference import SBX_URL, InferenceLink
 from publisher import OUT_FPS, Publisher, target_url
@@ -414,6 +416,9 @@ async def node_text(app, link, text):
         if link.proto >= 2:
             await send_json(link, {'type': 'welcome', 'proto': PROTO, 'gw': GATEWAY_NAME,
                                    'time': round(time.time()), 'hb_s': 5})
+            if app.get('alarm_mode') and app['alarm_mode'].silent:
+                await send_json(link, {'type': 'alarm', 'id': 'silent-' + str(time.time_ns()),
+                                       'action': 'stop', 'incident': '', 'reason': 'mode silent SGSM'})
             if link.mac:
                 push = app['nodes'].on_hello(link.mac, message)
                 if push:
@@ -714,7 +719,9 @@ async def api_node_post(request):
             raise web.HTTPBadRequest(text='action: restart|stream_test')
     else:
         raise web.HTTPNotFound()
-    sent = bool(link) and link.proto >= 2 and await send_json(link, message)
+    async with app['alarm_mode_lock']:
+        message, suppressed = app['alarm_mode'].filter(message)
+        sent = bool(link) and link.proto >= 2 and await send_json(link, message)
     if sent and what == 'cmd' and body.get('action') == 'stream_test':
         # The persistent upstream otherwise reconnects under the same camera ID
         # and replaces the direct node session. Recreate it when the node returns.
@@ -728,7 +735,39 @@ async def api_node_post(request):
     note = None
     if not sent:
         note = 'node offline; pushed on reconnect' if what == 'desired' else 'node offline or proto 1'
-    return web.json_response({'sent': sent, 'message': safe_message, 'note': note})
+    return web.json_response({'sent': sent, 'message': safe_message, 'note': note,
+                              'silent': app['alarm_mode'].silent, 'suppressed': suppressed})
+
+
+async def api_alarm_mode(request):
+    local_only(request)
+    mode = request.app['alarm_mode']
+    if request.method == 'GET':
+        return web.json_response(mode.status())
+    try:
+        body = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text='json object expected')
+    if not isinstance(body, dict) or set(body) != {'silent'} or type(body['silent']) is not bool:
+        raise web.HTTPBadRequest(text='silent: boolean required')
+    async with request.app['alarm_mode_lock']:
+        try:
+            mode.save(body['silent'])
+        except OSError:
+            raise web.HTTPServiceUnavailable(text='alarm mode could not be saved') from None
+        stopped, failed = [], []
+        if mode.silent:
+            for link in list(request.app['stats'].links):
+                if link.dup or link.ws is None or link.ws.closed or link.proto < 2:
+                    continue
+                message = {'type': 'alarm', 'id': 'silent-' + str(time.time_ns()),
+                           'action': 'stop', 'incident': '', 'reason': 'mode silent SGSM'}
+                try:
+                    sent = await asyncio.wait_for(send_json(link, message), 2)
+                    (stopped if sent else failed).append(link.id)
+                except (OSError, RuntimeError, asyncio.TimeoutError):
+                    failed.append(link.id)
+        return web.json_response({**mode.status(), 'stop_sent': stopped, 'stop_failed': failed})
 
 
 async def api_ledger(request):
@@ -786,11 +825,14 @@ def main():
     app['infer'] = {}
     app['enhance_executor'] = ThreadPoolExecutor(max_workers=1, thread_name_prefix='ov2640')
     app['nodes'] = nodes.NodeStore()
+    app['alarm_mode'] = AlarmMode(os.environ.get('RELAY_ALARM_MODE_FILE', str(Path(__file__).with_name('alarm-mode.json'))))
+    app['alarm_mode_lock'] = asyncio.Lock()
     app.add_routes([web.get('/ws/camera', camera_ws), web.get('/health', health),
                     web.get('/stats', stats_view), web.get('/api/nodes', api_nodes),
                     web.get('/api/preview/{camera}', api_preview),
                     web.get('/api/evidence/{camera}', api_evidence_frame),
                     web.post('/api/nodes/{node}/{what}', api_node_post), web.get('/api/ledger', api_ledger),
+                    web.get('/api/alarms/mode', api_alarm_mode), web.post('/api/alarms/mode', api_alarm_mode),
                     web.get('/api/results', api_results)])
     app.on_startup.append(on_startup)
     app.on_shutdown.append(on_shutdown)

@@ -2,43 +2,70 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scroll_view_login" android:layout_width="match_parent"
-    android:layout_height="match_parent" android:fillViewport="true">
+    android:layout_height="match_parent" android:fillViewport="true" android:background="@color/bg_light">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="24dp">
-        <ImageView android:layout_width="64dp" android:layout_height="64dp" android:layout_marginTop="28dp"
-            android:contentDescription="@string/app_name" android:src="@drawable/ic_shield_apd" />
+        <ImageView android:layout_width="56dp" android:layout_height="56dp" android:layout_marginTop="32dp"
+            android:contentDescription="@string/app_name" android:src="@drawable/ic_shield_apd" app:tint="@color/primary" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" android:text="@string/app_name" android:textColor="@color/text_main"
-            android:textSize="28sp" android:textStyle="bold" />
+            android:layout_marginTop="20dp" android:text="KESELAMATAN KERJA" android:textColor="@color/primary"
+            android:textSize="12sp" android:textStyle="bold" android:letterSpacing="0.12" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:text="@string/app_purpose"
-            android:textColor="@color/text_secondary" android:textSize="15sp" />
+            android:layout_marginTop="4dp" android:text="@string/app_name" android:textColor="@color/text_main"
+            android:textSize="36sp" android:textStyle="bold" android:letterSpacing="-0.03" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="Pantau APD. Tindak lanjuti insiden."
+            android:textColor="@color/text_secondary" android:textSize="14sp" android:textStyle="bold" />
         <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:layout_marginTop="24dp" app:cardCornerRadius="12dp"
-            app:cardBackgroundColor="@color/card_bg" app:strokeColor="#E2E8F0" app:strokeWidth="1dp">
+            android:layout_height="wrap_content" android:layout_marginTop="28dp" app:cardCornerRadius="20dp"
+            app:cardElevation="0dp" app:cardBackgroundColor="@color/card_bg"
+            app:strokeColor="@color/outline_soft" app:strokeWidth="1dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:padding="20dp">
+                android:orientation="vertical" android:padding="24dp">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:text="@string/login_account_title" android:textColor="@color/text_main"
-                    android:textSize="18sp" android:textStyle="bold" />
+                    android:text="Masuk ke akun Anda" android:textColor="@color/text_main"
+                    android:textSize="21sp" android:textStyle="bold" />
                 <TextView android:id="@+id/login_service_status" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginTop="8dp"
-                    android:textColor="@color/text_secondary" android:textSize="14sp" />
-                <EditText android:id="@+id/backend_origin" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:hint="Alamat HTTPS backend"
-                    android:inputType="textUri" android:singleLine="true" android:importantForAutofill="no" />
-                <EditText android:id="@+id/backend_username" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:hint="Nama akun"
-                    android:inputType="text" android:singleLine="true" android:autofillHints="username" />
-                <EditText android:id="@+id/backend_password" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:hint="Kata sandi"
-                    android:inputType="textPassword" android:singleLine="true" android:saveEnabled="false"
-                    android:autofillHints="password" />
+                    android:text="Gunakan akun yang diberikan admin."
+                    android:textColor="@color/text_secondary" android:textSize="13sp" android:textStyle="bold" />
+                <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="24dp" android:hint="Nama akun"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/backend_username"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:inputType="text" android:singleLine="true" android:textStyle="bold"
+                        android:textSize="15sp" android:autofillHints="username" android:imeOptions="actionNext" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="14dp" android:hint="Kata sandi"
+                    app:endIconMode="password_toggle" style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/backend_password"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:inputType="textPassword" android:singleLine="true" android:saveEnabled="false"
+                        android:textStyle="bold" android:textSize="15sp" android:autofillHints="password"
+                        android:imeOptions="actionDone" />
+                </com.google.android.material.textfield.TextInputLayout>
                 <com.google.android.material.button.MaterialButton android:id="@+id/btn_backend_login"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:text="Masuk akun" android:textAllCaps="false" />
-
+                    android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="22dp"
+                    android:text="Masuk" android:textStyle="bold" android:textSize="15sp"
+                    android:textAllCaps="false" app:cornerRadius="12dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn_server_settings"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="4dp"
+                    android:text="Pengaturan server" android:textStyle="bold" android:textAllCaps="false" />
+                <com.google.android.material.textfield.TextInputLayout android:id="@+id/server_settings"
+                    android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="Alamat HTTPS server" style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/backend_origin"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:inputType="textUri" android:singleLine="true" android:importantForAutofill="no"
+                        android:textStyle="bold" android:textSize="13sp" />
+                </com.google.android.material.textfield.TextInputLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp"
+            android:text="SafeGuard · Pemantauan APD" android:textStyle="bold" android:gravity="center"
+            android:textColor="@color/text_secondary" android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

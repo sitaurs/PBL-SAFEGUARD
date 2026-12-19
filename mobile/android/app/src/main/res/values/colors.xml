@@ -1,22 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#154331</color>
-    <color name="white">#FFFFFFFF</color>
-
-    <!-- APD Monitoring Safeguard Palette -->
-    <color name="primary">#154331</color>
-    <color name="primary_dark">#154331</color>
-    <color name="primary_light">#154331</color>
-    <color name="accent_safety">#F59E0B</color>
-    <color name="accent_safety_dark">#D97706</color>
-    <color name="whatsapp_green">#25D366</color>
-    <color name="whatsapp_green_dark">#128C7E</color>
-    <color name="bg_light">#F5F8F3</color>
-    <color name="card_bg">#FFFFFF</color>
-    <color name="text_main">#154331</color>
-    <color name="text_secondary">#475569</color>
-    <color name="text_black">#154331</color>
-    <color name="input_bg">#F1F5F9</color>
-    <color name="error_red">#DC2626</color>
-    <color name="success_green">#16A34A</color>
+    <color name="black">#23272D</color><color name="white">#FFFFFF</color>
+    <color name="primary">#B94700</color><color name="primary_dark">#913800</color>
+    <color name="primary_light">#FFEEE0</color><color name="accent_safety">#E56B1F</color>
+    <color name="accent_safety_dark">#B94700</color><color name="whatsapp_green">#15803D</color>
+    <color name="whatsapp_green_dark">#166534</color><color name="bg_light">#FFF9F4</color>
+    <color name="card_bg">#FFFFFF</color><color name="text_main">#23272D</color>
+    <color name="text_secondary">#645B52</color><color name="text_black">#23272D</color>
+    <color name="input_bg">#FFF5EC</color><color name="outline_soft">#EEDED1</color>
+    <color name="error_red">#B91C1C</color><color name="success_green">#15803D</color>
 </resources>

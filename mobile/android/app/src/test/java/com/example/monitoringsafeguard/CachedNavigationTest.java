@@ -59,16 +59,56 @@ public class CachedNavigationTest {
         while(!condition.getAsBoolean()&&System.nanoTime()<end){shadowOf(Looper.getMainLooper()).idle();Thread.sleep(10);}
         assertTrue("cached UI was not rendered while requests were waiting",condition.getAsBoolean());
     }
-    private ApiActivity open(){screen=Robolectric.buildActivity(ApiActivity.class);screen.create().start().resume().visible();return screen.get();}
+    private ApiActivity open(){screen=Robolectric.buildActivity(ApiActivity.class);screen.create().start().resume().visible().windowFocusChanged(true);return screen.get();}
     private boolean contains(View view,String text){
         if(view instanceof TextView&&((TextView)view).getText().toString().contains(text))return true;
         if(view instanceof ViewGroup)for(int n=0;n<((ViewGroup)view).getChildCount();n++)if(contains(((ViewGroup)view).getChildAt(n),text))return true;
         return false;
     }
+    private boolean hasProgress(View view){
+        if(view instanceof ProgressBar)return true;
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)if(hasProgress(((ViewGroup)view).getChildAt(i)))return true;
+        return false;
+    }
+    @Test public void firstVisitHasNoLoadingOverlay() throws Exception {
+        ApiActivity activity=open();
+        BottomNavigationView nav=activity.findViewById(R.id.bottom_navigation);nav.setSelectedItemId(R.id.nav_reports);
+        waitFor(()->contains(activity.findViewById(R.id.content_host),"Rekap insiden"));
+        assertFalse(hasProgress(activity.findViewById(R.id.content_host)));
+        assertEquals(1f,activity.findViewById(R.id.content_body).getAlpha(),0f);
+        nav.setSelectedItemId(R.id.nav_incidents);
+        waitFor(()->contains(activity.findViewById(R.id.content_host),"Daftar insiden"));
+        assertFalse(hasProgress(activity.findViewById(R.id.content_host)));
+    }
+    @Test public void incidentsRefreshWithoutBlanking() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger reads=new java.util.concurrent.atomic.AtomicInteger();
+        server.setDispatcher(new Dispatcher(){@Override public MockResponse dispatch(RecordedRequest request){try{
+            String path=request.getPath();
+            if(path.startsWith("/api/v1/me"))return ApiClientTest.response(200,ApiClientTest.session("test-access","test-refresh").getJSONObject("user"));
+            if(path.startsWith("/api/v1/areas"))return ApiClientTest.response(200,ApiClientTest.example("AreaPage"));
+            if(path.startsWith("/api/v1/incidents")){
+                JSONObject page=ApiClientTest.example("IncidentPage");
+                page.getJSONArray("data").getJSONObject(0).put("camera_name",reads.incrementAndGet()>1?"Kamera terbaru":"Kamera pertama");
+                return ApiClientTest.response(200,page);
+            }
+            return new MockResponse().setResponseCode(503);
+        }catch(Exception ex){throw new AssertionError(ex);}}});
+        ApiActivity activity=open();
+        ((BottomNavigationView)activity.findViewById(R.id.bottom_navigation)).setSelectedItemId(R.id.nav_incidents);
+        waitFor(()->contains(activity.findViewById(R.id.content_host),"Kamera pertama"));
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4));
+        assertTrue(contains(activity.findViewById(R.id.content_host),"Kamera pertama"));
+        assertFalse(hasProgress(activity.findViewById(R.id.content_host)));
+        waitFor(()->contains(activity.findViewById(R.id.content_host),"Kamera terbaru"));
+        screen.pause().stop();int before=reads.get();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10));
+        assertEquals("Background screen must stop polling",before,reads.get());
+        screen.destroy();screen=null;
+    }
     @After public void cleanup() throws Exception {
         release.countDown();if(screen!=null)screen.pause().stop().destroy();server.shutdown();setBackend("client",null);setBackend("activeOrigin",null);
     }
-    @Test public void reopeningAndChangingTabsUseDiskBeforeAnyApiResponse() throws Exception {
+    @Test public void cachedTabsSurviveReopenAndRotation() throws Exception {
         ApiActivity activity=open();waitFor(()->contains(activity.findViewById(R.id.content_host),"Insiden hari ini"));
         BottomNavigationView nav=activity.findViewById(R.id.bottom_navigation);nav.setSelectedItemId(R.id.nav_cameras);
         waitFor(()->contains(activity.findViewById(R.id.content_host),"kamera terdaftar"));
@@ -86,7 +126,7 @@ public class CachedNavigationTest {
         try{Field f=ApiActivity.class.getDeclaredField("videoCamera");f.setAccessible(true);return f.get(activity)!=null;}
         catch(Exception ex){throw new AssertionError(ex);}
     }
-    @Test public void liveShowsSavedPosterAndRestartsAfterActivityRecreation() throws Exception {
+    @Test public void savedLivePosterSurvivesRotation() throws Exception {
         String camera=ApiClientTest.example("Camera").getString("id");
         LastFrameStore frames=new LastFrameStore(context,origin,user);
         frames.remember(camera,android.graphics.Bitmap.createBitmap(64,48,android.graphics.Bitmap.Config.ARGB_8888),System.currentTimeMillis()-60000);frames.close();

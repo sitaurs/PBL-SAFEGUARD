@@ -61,6 +61,25 @@ public class ApiActivity extends AppCompatActivity {
     private TextView previewStatus;
     private ApiClient.Picture cached;
     private interface Loaded { void accept(JSONObject value) throws Exception; }
+    private ApiClient.ReadScope pageScope;
+    private Future<?> pageTask;
+    private boolean pageBusy,passiveRefresh;
+    private String refreshKey;
+    private Callable<JSONObject> refreshJob;
+    private Loaded refreshView;
+    private long lastRefresh;
+    private final Runnable updates=new Runnable(){public void run(){
+        if(!visible)return;
+        if(body!=null&&bootstrapped&&!pageBusy&&hasWindowFocus()&&cameraId==null&&refreshJob!=null
+                &&section!=R.id.nav_profile&&section!=R.id.nav_reports&&rows.size()<=20
+                &&SystemClock.elapsedRealtime()-lastRefresh>=3000){
+            passiveRefresh=true;network(refreshKey,refreshJob,refreshView);
+        }
+        handler.postDelayed(this,1000);
+    }};
+    private void cancelPage(){
+        if(pageScope!=null)pageScope.cancel();if(pageTask!=null)pageTask.cancel(true);pageBusy=false;
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -137,7 +156,7 @@ public class ApiActivity extends AppCompatActivity {
         scrollScope="scroll-"+SafeGuardRepository.scope(api.origin(),account)+"/"+section+"/"+incidentId+"/"+cameraId;
         if(bootstrapped)load();
     }
-    void screenDetached(LinearLayout owner){if(body==owner){generation++;stopPreview();body=null;}}
+    void screenDetached(LinearLayout owner){if(body==owner){generation++;cancelPage();stopPreview();body=null;}}
     void rememberScroll(LinearLayout owner,int y){if(body==owner)rememberScroll(y);}
     void rememberScroll(int y){if(scrollScope!=null)getPreferences(MODE_PRIVATE).edit().putInt(scrollScope,Math.max(0,y)).apply();}
     private void restoreScroll(){
@@ -188,7 +207,7 @@ public class ApiActivity extends AppCompatActivity {
         super.onSaveInstanceState(out);out.putInt("section",section);out.putString("incident",incidentId);out.putString("camera",cameraId);
     }
     @Override protected void onStart() {
-        super.onStart();visible=true;
+        super.onStart();visible=true;handler.removeCallbacks(updates);handler.postDelayed(updates,1000);
         if(!Backend.hasSession(this)){login();return;}
         if(needsLogin) {login();return;}
         if(started) {sessionValidated=false;initialize();}
@@ -197,7 +216,7 @@ public class ApiActivity extends AppCompatActivity {
         if(bootstrapped&&(started||cameraId!=null))load();started=true;
     }
     @Override protected void onStop() {
-        visible=false;initializing=false;bootstrapGeneration++;generation++;stopPreview();super.onStop();
+        visible=false;initializing=false;bootstrapGeneration++;generation++;cancelPage();handler.removeCallbacks(updates);stopPreview();super.onStop();
     }
     @Override protected void onDestroy() {worker.shutdownNow();evidenceCache.evictAll();if(images!=null)images.close();if(lastFrames!=null)lastFrames.close();super.onDestroy();}
     private void header() {
@@ -212,7 +231,7 @@ public class ApiActivity extends AppCompatActivity {
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));finish();
     }
     private void error(Exception ex) {
-        initializing=false;
+        initializing=false;cancelPage();refreshJob=null;
         if(ex instanceof ApiClient.Failure) {
             ApiClient.Failure failure=(ApiClient.Failure)ex;
             if(failure.status==401) {login();return;}
@@ -236,31 +255,37 @@ public class ApiActivity extends AppCompatActivity {
         network(key,job,loaded);
     }
     private void network(String key,Callable<JSONObject> job,Loaded loaded) {
-        int ticket=++generation;stopPreview();body.removeAllViews();
+        boolean passive=passiveRefresh;passiveRefresh=false;cancelPage();
+        int ticket=passive?generation:++generation;
+        if(!passive){stopPreview();body.removeAllViews();}
+        refreshKey=key;refreshJob=job;refreshView=loaded;
+        final ApiClient.ReadScope scope=new ApiClient.ReadScope();pageScope=scope;pageBusy=true;
+        lastRefresh=SystemClock.elapsedRealtime();
         JSONObject cached=key.isEmpty()?null:screenCache.get(key);
-        final boolean[] showingCache={false},fresh={false},refreshFailed={false};
-        if(cached!=null){
+        final boolean[] showingCache={passive},fresh={false},refreshFailed={false};
+        if(!passive&&cached!=null){
             try{loaded.accept(new JSONObject(cached.toString()));body.setTag(cached.toString());showingCache[0]=true;banner.setText("Data tersimpan · "+cacheTime(cacheTimes.getOrDefault(key,0L))+" · menyegarkan…");Motion.enter(body);restoreScroll();}
             catch(Exception ex){screenCache.remove(key);body.removeAllViews();loading();}
-        }else{banner.setText("Mengambil pembaruan…");loading();}
-        if(cached==null&&!key.isEmpty()&&repository!=null)repository.read(key,()->!isDestroyed()&&ticket==generation&&!fresh[0],entry->{
+        }else if(!passive){banner.setText("Data diperbarui di latar belakang");loading();}
+        if(!passive&&cached==null&&!key.isEmpty()&&repository!=null)repository.read(key,()->!isDestroyed()&&ticket==generation&&!fresh[0],entry->{
             if(entry==null)return;
             try{body.removeAllViews();loaded.accept(entry.value);body.setTag(entry.value.toString());showingCache[0]=true;
                 screenCache.put(key,entry.value);cacheTimes.put(key,entry.at);
                 banner.setText("Data tersimpan · "+cacheTime(entry.at)+(refreshFailed[0]?" · belum berhasil diperbarui":" · menyegarkan…"));Motion.enter(body);restoreScroll();
             }catch(Exception ignored){body.removeAllViews();loading();}
         });
-        worker.execute(()->{
-            try {JSONObject value=job.call();if(!key.isEmpty()&&repository!=null)repository.save(key,value);runOnUiThread(()->{
+        pageTask=worker.submit(()->{
+            try {JSONObject value=api.readWith(scope,job);if(!key.isEmpty()&&repository!=null)repository.save(key,value);runOnUiThread(()->{
                 if(isDestroyed()||ticket!=generation)return;
-                fresh[0]=true;
+                fresh[0]=true;pageBusy=false;
                 if(!key.isEmpty()){screenCache.put(key,value);cacheTimes.put(key,System.currentTimeMillis());while(screenCache.size()>30)screenCache.remove(screenCache.keySet().iterator().next());}
                 if(showingCache[0]&&value.toString().equals(screenCacheValue(body))) {banner.setText("Diperbarui "+shortTime(System.currentTimeMillis()));return;}
                 if(body.getParent() instanceof ScrollView&&showingCache[0])rememberScroll(((ScrollView)body.getParent()).getScrollY());
+                if(passive)generation++;
                 body.removeAllViews();
                 try {loaded.accept(value);body.setTag(value.toString());banner.setText("Diperbarui "+shortTime(System.currentTimeMillis()));if(!showingCache[0])Motion.enter(body);restoreScroll();} catch(Exception ex){error(ex);}
             });} catch(Exception ex) {runOnUiThread(()->{if(!isDestroyed()&&ticket==generation){
-                refreshFailed[0]=true;
+                refreshFailed[0]=true;pageBusy=false;
                 if(ex instanceof ApiClient.Failure&&Arrays.asList(401,403,404).contains(((ApiClient.Failure)ex).status)){fresh[0]=true;error(ex);}
                 else if(showingCache[0])banner.setText("Koneksi terputus · data tersimpan, belum diperbarui");
                 else error(ex);
@@ -271,8 +296,11 @@ public class ApiActivity extends AppCompatActivity {
     private static String cacheTime(long at){return new java.text.SimpleDateFormat("dd MMM HH.mm",new java.util.Locale("id","ID")).format(new java.util.Date(at));}
     private static String shortTime(long at){return new java.text.SimpleDateFormat("HH.mm",java.util.Locale.ROOT).format(new java.util.Date(at));}
     private void loading(){
-        body.setTag(null);Ui.title(this,body,"SafeGuard");Ui.hint(this,body,"Belum ada data tersimpan untuk halaman ini. Mengambil data pertama…");
-        ProgressBar progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);body.addView(progress,new LinearLayout.LayoutParams(-1,Ui.dp(this,4)));
+        body.setTag(null);
+        Ui.title(this,body,incidentId!=null?"Detail insiden":section==R.id.nav_cameras?"Kamera":
+                section==R.id.nav_incidents?"Daftar insiden":section==R.id.nav_reports?"Rekap insiden":
+                section==R.id.nav_profile?"Profil":"Kondisi area");
+        Ui.hint(this,body,"Data dari layanan SafeGuard akan tampil di halaman ini.");
     }
     private static String cursor(JSONObject page) throws IOException {
         JSONObject meta=page.optJSONObject("page");
@@ -284,6 +312,7 @@ public class ApiActivity extends AppCompatActivity {
     }
     private void load() {
         if(body==null||isFinishing())return;
+        cancelPage();passiveRefresh=false;refreshJob=null;
         getPreferences(MODE_PRIVATE).edit().putString("ui-"+SafeGuardRepository.scope(api.origin(),account),
             ApiClient.json("period",period,"filter_period",filterPeriod,"filters",new JSONObject(incidentFilters)).toString()).apply();
         if(me.optString("id").isEmpty()) {initialize();return;}
@@ -296,14 +325,14 @@ public class ApiActivity extends AppCompatActivity {
         else network(()->api.get("/api/v1/dashboard",Collections.singletonMap("timezone",TimeZone.getDefault().getID())),this::dashboard);
     }
     private void dashboard(JSONObject d) {
-        LinearLayout hero=Ui.card(this,body);hero.setBackground(Ui.background(Ui.PRIMARY,18,this));
-        Ui.text(this,hero,"SAFEGUARD  /  PEMANTAUAN APD",11,Ui.LIME,true);
-        Ui.text(this,hero,d.optInt("cameras_online")+" kamera online",30,android.graphics.Color.WHITE,true);
-        Ui.text(this,hero,areas.size()==1?Ui.join(areas.values()):areas.size()+" area terdaftar",13,0xffd4e4d4,false);
-        Ui.title(this,body,"\nKondisi hari ini");
+        LinearLayout hero=Ui.card(this,body);hero.setBackground(Ui.background(Ui.LIME,16,this));
+        Ui.text(this,hero,"SAFEGUARD  /  PEMANTAUAN APD",11,Ui.PRIMARY,true);
+        Ui.text(this,hero,d.optInt("cameras_online")+" kamera online",30,Ui.INK,true);
+        Ui.text(this,hero,areas.size()==1?Ui.join(areas.values()):areas.size()+" area terdaftar",13,Ui.MUTED,true);
+        Ui.title(this,body,"Kondisi hari ini");
         LinearLayout row=Ui.row(this,body);metricTile(row,"Insiden hari ini",d.optInt("incidents_today"),Ui.INK);metricTile(row,"Masih aktif",d.optInt("incidents_active"),Ui.RED);
         row=Ui.row(this,body);metricTile(row,"Kamera offline",d.optInt("cameras_offline"),Ui.AMBER);metricTile(row,"Belum terpantau",d.optInt("monitoring_unavailable"),Ui.MUTED);
-        Ui.title(this,body,"\nAkses cepat");
+        Ui.title(this,body,"Akses cepat");
         Ui.button(this,body,"Buka monitoring kamera  →",v->nav.setSelectedItemId(R.id.nav_cameras));
         Ui.button(this,body,"Lihat insiden & penanganan  →",v->nav.setSelectedItemId(R.id.nav_incidents));
         Ui.hint(this,body,"\nKamera online menunjukkan koneksi perangkat. Status inferensi terlihat pada masing-masing kamera.");
@@ -372,13 +401,13 @@ public class ApiActivity extends AppCompatActivity {
                     if(ev!=null&&images!=null){ImageView thumbnail=new ImageView(this);thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);thumbnail.setLayoutParams(new LinearLayout.LayoutParams(-1,Ui.dp(this,142)));thumbnail.setBackground(Ui.background(Ui.BG,12,this));card.addView(thumbnail);images.load(ev,thumbnail,null,()->cardTicket==generation&&!isDestroyed());}
                     Ui.text(this,card,ppe(row.optString("violation_type")),18,Ui.INK,true);
                     Ui.hint(this,card,row.optString("area_name")+" • "+row.optString("camera_name")+"\n"+WireTime.display(row.optString("started_at")));
-                    Ui.text(this,card,"Deteksi: "+status(row.optString("detection_status"))+" • monitoring: "+status(row.optString("monitoring_status")),14,Ui.RED,true);
+                    Ui.text(this,card,"Deteksi: "+status(row.optString("detection_status")),14,"active".equals(row.optString("detection_status"))?Ui.RED:Ui.GREEN,true);
                     Ui.chip(this,card,status(row.optString("handling_status")),"done".equals(row.optString("handling_status"))?Ui.GREEN:Ui.AMBER);
                     Ui.button(this,card,"Detail insiden",v->openIncident(row.optString("id")));
                 } else {
                     cameraCache.put(row.optString("id"),row);
                     if(repository!=null)repository.save("camera/"+row.optString("id"),row);
-                    Ui.chip(this,card,"online".equals(row.optString("connectivity"))?"● ONLINE":"○ OFFLINE","online".equals(row.optString("connectivity"))?Ui.GREEN:Ui.MUTED);
+                    Ui.chip(this,card,status(row.optString("connectivity")).toUpperCase(java.util.Locale.ROOT),"online".equals(row.optString("connectivity"))?Ui.GREEN:Ui.MUTED);
                     Ui.text(this,card,row.optString("name"),18,Ui.INK,true);
                     Ui.hint(this,card,areas.getOrDefault(row.optString("area_id"),"Area")+" • "+row.optString("source_camera_id"));
                     Ui.text(this,card,"Koneksi: "+status(row.optString("connectivity"))+" • monitoring: "+status(row.optString("monitoring")),14,Ui.INK,true);
@@ -459,7 +488,7 @@ public class ApiActivity extends AppCompatActivity {
         JSONObject evidence=i.optJSONObject("primary_evidence");
         if(evidence!=null&&"available".equals(i.optString("evidence_status"))) {
             ImageView picture=new ImageView(this);picture.setAdjustViewBounds(true);picture.setContentDescription("Foto bukti insiden");body.addView(picture,Math.min(2,body.getChildCount()));
-            TextView status=Ui.text(this,body,"Memuat foto bukti…",13,Ui.MUTED,false);
+            TextView status=Ui.text(this,body,"Foto bukti",13,Ui.MUTED,false);
             Ui.hint(this,body,"Waktu gambar: "+WireTime.display(evidence.getString("captured_at"))+
                     "\nPencocokan: "+("exact_frame".equals(evidence.getString("match_quality"))?"Frame sesuai deteksi":"Frame terdekat dengan waktu deteksi"));
             picture.setMinimumHeight(Ui.dp(this,220));picture.setBackground(Ui.background(Ui.BG,16,this));
@@ -480,9 +509,9 @@ public class ApiActivity extends AppCompatActivity {
         }
         Ui.hint(this,body,"Kontrol buzzer tidak tersedia pada versi API ini.");
         Ui.text(this,body,"\nRiwayat",18,Ui.INK,true);
-        LinearLayout timeline=Ui.column(this);body.addView(timeline);Ui.hint(this,timeline,"Memuat riwayat…");
+        LinearLayout timeline=Ui.column(this);body.addView(timeline);
         Ui.text(this,body,"\nPengiriman WhatsApp",18,Ui.INK,true);
-        LinearLayout notifications=Ui.column(this);body.addView(notifications);Ui.hint(this,notifications,"Memuat status pengiriman…");
+        LinearLayout notifications=Ui.column(this);body.addView(notifications);
         loadIncidentSupplements(id,ticket,timeline,notifications);
     }
     private void noteDialogForIncident(String title,String method,String path,int version,String target,String area) {
@@ -626,11 +655,11 @@ public class ApiActivity extends AppCompatActivity {
         Ui.button(this,body,"Kembali ke kamera",v->{if(detail)finish();else{cameraId=null;load();}});
         TextView title=Ui.text(this,body,known==null?"Monitoring kamera":known.optString("name"),26,Ui.INK,true);
         TextView cameraState=Ui.text(this,body,known==null?"Memeriksa kondisi kamera…":cameraStatus(known)+" · memperbarui…",13,Ui.MUTED,false);
-        FrameLayout viewport=new FrameLayout(this);viewport.setBackgroundColor(0xff10261d);body.addView(viewport,new LinearLayout.LayoutParams(-1,Ui.dp(this,260)));
+        FrameLayout viewport=new FrameLayout(this);viewport.setBackgroundColor(0xff23272d);body.addView(viewport,new LinearLayout.LayoutParams(-1,Ui.dp(this,260)));
         androidx.media3.ui.PlayerView player=(androidx.media3.ui.PlayerView)getLayoutInflater().inflate(R.layout.view_live_player,viewport,false);player.setVisibility(View.GONE);viewport.addView(player);
         previewImage=new ImageView(this);previewImage.setScaleType(ImageView.ScaleType.FIT_CENTER);previewImage.setContentDescription("Live kamera");viewport.addView(previewImage,new FrameLayout.LayoutParams(-1,-1));
-        ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);poster.setBackgroundColor(0xff10261d);poster.setVisibility(View.GONE);viewport.addView(poster,new FrameLayout.LayoutParams(-1,-1));
-        TextView posterNote=new TextView(this);posterNote.setTextColor(0xffffffff);posterNote.setTextSize(12);posterNote.setBackgroundColor(0xcc10261d);posterNote.setPadding(Ui.dp(this,10),Ui.dp(this,7),Ui.dp(this,10),Ui.dp(this,7));posterNote.setVisibility(View.GONE);viewport.addView(posterNote,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.BOTTOM));
+        ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.FIT_CENTER);poster.setBackgroundColor(0xff23272d);poster.setVisibility(View.GONE);viewport.addView(poster,new FrameLayout.LayoutParams(-1,-1));
+        TextView posterNote=new TextView(this);posterNote.setTextColor(0xffffffff);posterNote.setTextSize(12);posterNote.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);posterNote.setBackgroundColor(0xcc23272d);posterNote.setPadding(Ui.dp(this,10),Ui.dp(this,7),Ui.dp(this,10),Ui.dp(this,7));posterNote.setVisibility(View.GONE);viewport.addView(posterNote,new FrameLayout.LayoutParams(-1,-2,android.view.Gravity.BOTTOM));
         final boolean[] liveShown={false};
         liveReady=()->{if(!isDestroyed()&&ticket==generation&&id.equals(cameraId)&&!liveShown[0]){liveShown[0]=true;Motion.fadeOut(poster);Motion.fadeOut(posterNote);}};
         liveWaiting=()->{
@@ -643,21 +672,21 @@ public class ApiActivity extends AppCompatActivity {
         };
         previewStatus=Ui.text(this,body,"Menghubungkan live…",13,Ui.GREEN,true);
         final android.widget.RadioGroup options=new android.widget.RadioGroup(this);options.setOrientation(LinearLayout.HORIZONTAL);
-        android.widget.RadioButton h264=new android.widget.RadioButton(this);h264.setText("Video H.264");h264.setId(View.generateViewId());options.addView(h264);
-        android.widget.RadioButton ws=new android.widget.RadioButton(this);ws.setText("Cadangan WebSocket");ws.setId(View.generateViewId());options.addView(ws);body.addView(options);
-        TextView transportNote=Ui.text(this,body,"Video H.264 dipilih otomatis. Jalur cadangan tersedia bila video sulit dibuka.",12,Ui.MUTED,false);
+        android.widget.RadioButton h264=new android.widget.RadioButton(this);h264.setText("Video");h264.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);h264.setId(View.generateViewId());options.addView(h264);
+        android.widget.RadioButton ws=new android.widget.RadioButton(this);ws.setText("Alternatif");ws.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);ws.setId(View.generateViewId());options.addView(ws);body.addView(options);
+        TextView transportNote=Ui.text(this,body,"Mode otomatis. Pilih alternatif bila video sulit dibuka.",12,Ui.MUTED,false);
         options.setOnCheckedChangeListener((group,checked)->{
             if(liveCamera!=null){liveCamera.stop();liveCamera=null;}if(videoCamera!=null){videoCamera.stop();videoCamera=null;}liveWaiting.run();
             if(checked==h264.getId()){
                 webSocketCameras.remove(id);previewImage.setVisibility(View.GONE);player.setVisibility(View.VISIBLE);
-                transportNote.setText("Video H.264 · jalur utama");
+                transportNote.setText("Video · mode utama");
                 if(visible)videoCamera=new VideoCamera(this,api,id,player,previewStatus,()->{
                     if(isDestroyed()||!visible||ticket!=generation||!id.equals(cameraId)||options.getCheckedRadioButtonId()!=h264.getId())return;
-                    ws.setChecked(true);transportNote.setText("Video H.264 belum tersedia atau tersendat · memakai cadangan WebSocket. Kamu bisa mencoba video lagi.");
+                    ws.setChecked(true);transportNote.setText("Video utama belum lancar · mode alternatif aktif.");
                 },lastFrames,liveReady,liveWaiting);
             }else{
                 webSocketCameras.add(id);player.setVisibility(View.GONE);previewImage.setVisibility(View.VISIBLE);
-                transportNote.setText("WebSocket · jalur cadangan");if(visible)pollPreview();
+                transportNote.setText("Video · mode alternatif");if(visible)pollPreview();
             }
         });
         (webSocketCameras.contains(id)?ws:h264).setChecked(true);
@@ -673,7 +702,7 @@ public class ApiActivity extends AppCompatActivity {
     private void stopPreview(){
         if(liveCamera!=null){liveCamera.stop();liveCamera=null;}
         if(videoCamera!=null){videoCamera.stop();videoCamera=null;}
-        handler.removeCallbacksAndMessages(null);
+        // Refresh timer belongs to the activity lifecycle, not the live preview.
         cached=null;previewBusy=false;previewImage=null;previewStatus=null;liveReady=()->{};liveWaiting=()->{};
     }
     private void loadReport() {

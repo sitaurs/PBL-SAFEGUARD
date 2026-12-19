@@ -12,20 +12,27 @@ android {
         applicationId = "com.example.monitoringsafeguard"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.6.3"
+        versionCode = 14
+        versionName = "1.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        create("review") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".review"
+            versionNameSuffix = "-review"
+            resValue("string", "app_name", "SafeGuard Uji")
+            matchingFallbacks += listOf("debug")
+        }
         release {
             optimization {
                 enable = false
             }
         }
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; resValues = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
 
     compileOptions {

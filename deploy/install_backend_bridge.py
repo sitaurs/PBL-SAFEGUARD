@@ -9,7 +9,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ('engine/core.py','engine/service.py','engine/backend_journal.py','engine/evidence.py',
-         'relay/relay.py','relay/frame_archive.py','bridge/bridge.py','bridge/preview_overlay.py',
+         'relay/relay.py','relay/frame_archive.py','relay/alarm_mode.py','bridge/bridge.py','bridge/preview_overlay.py',
          'bridge/safeguard-bridge.service','bridge/bridge.env.example')
 
 REMOTE = r"""
@@ -28,6 +28,7 @@ mapping={
  'engine/evidence.py':'/opt/engine/evidence.py',
  'relay/relay.py':'/opt/relay/relay.py',
  'relay/frame_archive.py':'/opt/relay/frame_archive.py',
+ 'relay/alarm_mode.py':'/opt/relay/alarm_mode.py',
  'bridge/bridge.py':'/opt/safeguard-bridge/bridge.py',
  'bridge/preview_overlay.py':'/opt/safeguard-bridge/preview_overlay.py',
  'bridge/bridge.env.example':'/opt/safeguard-bridge/bridge.env.example',

@@ -50,6 +50,8 @@ sessions/
 sgsm/pipeline.json
 sgsm/oled.json
 relay/nodes.json
+relay/alarm-mode.json
+relay/alarm-mode.json.tmp
 samples/*.jpg
 samples/*.jpeg
 samples/*.png

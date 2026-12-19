@@ -2,11 +2,37 @@
     <style name="Base.Theme.MonitoringSafeguard" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="android:fontFamily">sans</item>
+        <item name="colorPrimaryContainer">@color/primary_light</item>
+        <item name="colorOnPrimaryContainer">@color/primary_dark</item>
+        <item name="colorSecondary">@color/primary</item>
+        <item name="colorSecondaryContainer">@color/primary_light</item>
+        <item name="colorOnSecondaryContainer">@color/primary_dark</item>
+        <item name="colorSurface">@color/white</item>
+        <item name="colorOnSurface">@color/text_main</item>
+        <item name="colorOutline">@color/outline_soft</item>
+        <item name="android:fontFamily">sans-serif</item><item name="fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.SafeGuard.Body</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.SafeGuard.Body</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.SafeGuard.Small</item>
         <item name="android:windowBackground">@color/bg_light</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/white</item>
+        <item name="android:navigationBarColor">@color/white</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <style name="SafeGuard.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator"><item name="android:color">#DDECCB</item></style>
     <style name="Theme.MonitoringSafeguard" parent="Base.Theme.MonitoringSafeguard" />
+    <style name="TextAppearance.SafeGuard.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textStyle">bold</item><item name="android:textSize">14sp</item>
+    </style>
+    <style name="TextAppearance.SafeGuard.Small" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textStyle">bold</item><item name="android:textSize">12sp</item>
+    </style>
+    <style name="TextAppearance.SafeGuard.Title" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textStyle">bold</item><item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="TextAppearance.SafeGuard.Navigation" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textStyle">bold</item><item name="android:textSize">11sp</item>
+    </style>
+    <style name="SafeGuard.NavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator"><item name="android:color">@color/primary_light</item></style>
 </resources>

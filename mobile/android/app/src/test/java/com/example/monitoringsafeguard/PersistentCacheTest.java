@@ -39,7 +39,7 @@ public class PersistentCacheTest {
         AtomicReference<SafeGuardRepository.Entry> entry=new AtomicReference<>();
         waitFor(()->{if(entry.get()!=null)return true;r.read(key,()->true,entry::set);return false;});return entry.get();
     }
-    @Test public void pageSurvivesNewRepositoryAndDoesNotLeakAcrossAccountOrServer() throws Exception {
+    @Test public void pagesPersistAndStayAccountScoped() throws Exception {
         String server="https://api.test";
         SafeGuardRepository first=repo(server,user);
         first.save("dashboard",new JSONObject().put("cameras_online",3));first.close();
@@ -68,7 +68,7 @@ public class PersistentCacheTest {
         r.read("camera",()->false,e->callbacks.incrementAndGet());
         shadowOf(Looper.getMainLooper()).idle();assertEquals(0,callbacks.get());
     }
-    @Test public void logoutInvalidatesAnotherOpenActivityRepository() throws Exception {
+    @Test public void logoutRevokesOtherRepositories() throws Exception {
         SafeGuardRepository first=repo("https://api.test",user),other=repo("https://api.test",user);
         first.save("private",new JSONObject().put("count",3));awaitDisk(other,"private");
         first.clear();other.save("private",new JSONObject().put("count",9));

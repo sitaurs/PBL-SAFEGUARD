@@ -15,10 +15,7 @@ public final class Motion {
     }
     public static void enter(View view){
         view.animate().cancel();view.setAlpha(1);view.setTranslationY(0);
-        if(!enabled(view))return;
-        view.setAlpha(.35f);view.setTranslationY(Ui.dp(view.getContext(),8));
-        view.animate().alpha(1).translationY(0).setDuration(180)
-            .setInterpolator(new PathInterpolator(.16f,1f,.3f,1f)).start();
+        // Content is immediately readable; navigation never waits for a fade-in.
     }
     public static void fadeOut(View view){
         view.animate().cancel();

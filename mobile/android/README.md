@@ -56,3 +56,30 @@ bridge STB, generator schema dan alat tes berada pada repositori PBL-SAFEGUARD.
 Mock hanya digunakan oleh alat tes di laptop; tidak menjadi mode/fallback aplikasi.
 Build debug mengizinkan HTTP loopback untuk tes USB. Build release memakai HTTPS.
 Tidak ada credential produksi atau Docker PAT dalam sumber.
+
+
+## Revisi UI 1.7.0
+
+Basis sumber: `9119e82`. Warna oranye/putih, tipografi tebal, dan halaman tanpa
+spinner atau fade-in saat navigasi. Cache terpisah per akun/server tetap dipakai
+sambil mengambil pembaruan. Saat jaringan putus data tersimpan tetap diberi label.
+Halaman yang ditinggalkan membatalkan GET miliknya, tanpa membatalkan mutasi atau
+rotasi token. Halaman yang terlihat disegarkan tiap tiga detik setelah request
+sebelumnya selesai; polling berhenti saat background. Pagination yang sudah
+melewati halaman pertama tidak diganti otomatis agar posisi daftar tidak hilang.
+
+Video H.264 tetap pilihan awal. Bila belum mendapat frame dalam sekitar tiga
+detik, jalur alternatif dicoba. Waktu tampil pertama tetap dipengaruhi server,
+encoder, kamera dan jaringan. Tidak ada perubahan keputusan pelanggaran di APK.
+
+Build dan tes: `:app:assembleDebug :app:testDebugUnitTest :app:lintDebug`.
+Di Windows, tes SQLite/Robolectric memerlukan direktori sementara yang cukup
+pendek karena SQLite native dapat menolak path plus journal melebihi 260 karakter.
+Pilih folder sementara pendek untuk JVM pengujian; jangan menghapus data aplikasi
+untuk mengatasi masalah path pengujian ini.
+
+
+Pemasangan uji tanpa menimpa APK bertanda tangan lain:
+`:app:assembleReview` menghasilkan paket `com.example.monitoringsafeguard.review`
+bernama **SafeGuard Uji**. Paket debug utama tetap memakai ID aplikasi lama.
+Varian review tidak membawa akun/token dari APK lama dan perlu login sendiri.

@@ -508,6 +508,27 @@ async def alarms_mute_all(request):
     return web.json_response({'muted': done})
 
 
+async def alarm_mode(request):
+    if request.method == 'GET':
+        try:
+            return web.json_response(await relay_get(request.app, '/api/alarms/mode'))
+        except (ClientError, OSError, asyncio.TimeoutError, ValueError):
+            raise web.HTTPBadGateway(text='Gateway belum terhubung. Status silent belum dapat dipastikan.') from None
+    need(request, 'operator')
+    body = await body_json(request)
+    if not isinstance(body, dict) or set(body) != {'silent'} or type(body['silent']) is not bool:
+        raise web.HTTPBadRequest(text='silent harus boolean')
+    try:
+        async with request.app['http'].post(RELAY + '/api/alarms/mode', json=body) as response:
+            if response.status != 200:
+                raise web.HTTPBadGateway(text='Mode silent belum dapat disimpan di gateway.')
+            result = await response.json()
+    except (ClientError, OSError, asyncio.TimeoutError, ValueError):
+        raise web.HTTPBadGateway(text='Gateway belum terhubung. Status silent belum dapat dipastikan.') from None
+    audit(request, 'alarm.silent', 'all-cameras', body)
+    return web.json_response(result)
+
+
 # ---------------------------------------------------------------- sandbox identity
 async def sandbox(request):
     env = relay_env()
@@ -942,6 +963,7 @@ def make_app(store=None):
         web.get('/api/live', live), web.get('/api/stream', stream), web.get('/api/history', history),
         web.get('/api/preview/{camera}', camera_preview),
         web.post('/api/alarms/mute-all', alarms_mute_all),
+        web.get('/api/alarms/mode', alarm_mode), web.post('/api/alarms/mode', alarm_mode),
         web.get('/api/sandbox', sandbox), web.get('/api/sandbox/url', sandbox_url),
         web.get('/api/oled', oled_get), web.post('/api/oled/preview', oled_preview), web.post('/api/oled', oled_save),
         web.post('/api/oled/reset', oled_reset),

@@ -142,7 +142,7 @@ public final class AdminUi {
                     view.setChecked(initial!=null?initial.optBoolean(key):spec.optBoolean("default",false));
                     form.addView(view);fields.put(key,view);
                 } else {
-                    EditText view=new EditText(a);view.setSingleLine(true);view.setHint(fieldLabel(key));
+                    EditText view=new EditText(a);view.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);view.setSingleLine(true);view.setHint(fieldLabel(key));
                     boolean password=key.equals("password");
                     view.setInputType(password?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD:
                             "integer".equals(spec.optString("type"))?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT);

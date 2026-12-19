@@ -79,6 +79,19 @@ Backend cloud saat ini sengaja dihentikan; lihat
    Pengujian firmware monitor memerlukan PlatformIO, dependensi ArduinoJson,
    serta `g++`. Langkahnya ada di [panduan pengujian](docs/TESTING.md).
 
+## Mode silent buzzer
+
+Di SGSM, toggle **Silent ON/OFF** di kanan atas mengatur buzzer semua kamera.
+Operator, developer, dan owner dapat mengubahnya. Silent ON mengirim perintah
+stop ke node yang terhubung dan menahan perintah bunyi berikutnya; deteksi,
+insiden, foto, dan WhatsApp tetap berjalan. Silent OFF mengizinkan perintah
+alarm berikutnya tanpa memutar ulang alarm lama. Preferensi tersimpan di
+`/opt/relay/alarm-mode.json` (dapat diatur lewat `RELAY_ALARM_MODE_FILE`) dan
+tetap berlaku setelah relay restart. Instalasi baru memakai Silent OFF.
+Saat gateway tidak terhubung, toggle dinonaktifkan dan statusnya ditandai
+belum terhubung. Pengujian lokal: `python sgsm/silent_selftest.py`;
+pengujian browser: `python tools/test_sgsm_silent_ui.py` (Playwright dan Chrome).
+
 ## Kontribusi mata kuliah
 
 - **IoT/WSN:** beberapa node kamera, gateway STB, heartbeat, konfigurasi jarak

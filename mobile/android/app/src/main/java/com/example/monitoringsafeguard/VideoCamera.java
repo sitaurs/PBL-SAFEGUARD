@@ -45,7 +45,7 @@ final class VideoCamera {
                 // playback permanently behind. Speed up existing frames only.
                 float speed=behind>500?1.25f:behind>150?1.10f:1f;
                 if(Math.abs(player.getPlaybackParameters().speed-speed)>.01f)player.setPlaybackSpeed(speed);
-                if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video H.264 · %.1f fps%s",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt),speed>1?" · mengejar live":""));
+                if(lastCountAt>0)status.setText(String.format(Locale.ROOT,"LIVE · Video · %.1f fps%s",(count-lastCount)*1000.0/Math.max(1,at-lastCountAt),speed>1?" · mengejar live":""));
                 if(count>lastCount){retries=0;health.rendered(at);hasRendered=true;lastFrameWall=System.currentTimeMillis();rememberFrame(false);}lastCount=count;lastCountAt=at;
             }
         }
@@ -56,7 +56,7 @@ final class VideoCamera {
         view.setUseController(false);view.setKeepContentOnPlayerReset(true);ui.post(meter);connect(false);
     }
     private void connect(boolean refresh){
-        if(stopped||fallbackSent)return;health.attempting(SystemClock.elapsedRealtime());status.setText(refresh?"Menyambungkan ulang video…":"Menyiapkan video H.264…");
+        if(stopped||fallbackSent)return;health.attempting(SystemClock.elapsedRealtime());status.setText(refresh?"Menyambungkan ulang video…":"Menghubungkan video…");
         connector.execute(()->{try{
             if(refresh)api.refreshMediaSession();
             if(!api.media(camera).optBoolean("video_available")){ui.post(this::fallback);return;}
@@ -68,7 +68,7 @@ final class VideoCamera {
                 player=new ExoPlayer.Builder(context).setLoadControl(buffer).build();view.setPlayer(player);
                 player.addListener(new Player.Listener(){
                     public void onRenderedFirstFrame(){if(!stopped&&player!=null){health.rendered(SystemClock.elapsedRealtime());hasRendered=true;lastFrameWall=System.currentTimeMillis();onFrame.run();ui.postDelayed(()->rememberFrame(false),100);if(liveAnchorAt==0){liveAnchorAt=SystemClock.elapsedRealtime();liveAnchorPosition=player.getCurrentPosition();}}}
-                    public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video H.264":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
+                    public void onPlaybackStateChanged(int state){if(stopped)return;status.setText(state==Player.STATE_READY?"LIVE · Video":state==Player.STATE_BUFFERING?"Menunggu frame video…":"Video terhenti");if(state==Player.STATE_ENDED)retry();}
                     public void onPlayerError(PlaybackException error){retry();}
                 });
                 MediaItem item=new MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build();

@@ -35,6 +35,19 @@ public final class ApiClient {
     private final OkHttpClient http;
     private final Object refreshLock = new Object(), mutationLock = new Object();
     private volatile Call imageCall;
+    /** A screen owns only its GETs. Closing it must not cancel token rotation or mutations. */
+    public static final class ReadScope {
+        private final Set<Call> calls=new HashSet<>();
+        private boolean cancelled;
+        synchronized void add(Call call) throws IOException {
+            if(cancelled)throw new java.io.InterruptedIOException("Screen closed");calls.add(call);
+        }
+        public synchronized void cancel(){cancelled=true;for(Call call:calls)call.cancel();calls.clear();}
+    }
+    private final ThreadLocal<ReadScope> readScope=new ThreadLocal<>();
+    public JSONObject readWith(ReadScope scope,java.util.concurrent.Callable<JSONObject> action) throws Exception {
+        readScope.set(scope);try{return action.call();}finally{readScope.remove();}
+    }
     private final java.util.concurrent.ConcurrentHashMap<String,JSONObject> mediaRoutes=new java.util.concurrent.ConcurrentHashMap<>();
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     public ApiClient(String origin,Vault vault,boolean allowLoopback) {
@@ -89,12 +102,20 @@ public final class ApiClient {
         if(key!=null)b.header("Idempotency-Key",key);
         if(etag!=null)b.header("If-None-Match",etag);
         if(picture)b.tag("safeguard-image");
-        Call call=http.newCall(b.build());
+        // Route discovery should not consume the full REST timeout before a
+        // camera can fall back to another playback path.
+        boolean mediaLookup=method.equals("GET")&&path.endsWith("/media");
+        OkHttpClient client=mediaLookup?http.newBuilder().callTimeout(4,TimeUnit.SECONDS).build():http;
+        Call call=client.newCall(b.build());
+        ReadScope scope=method.equals("GET")?readScope.get():null;
+        if(scope!=null)scope.add(call);
         try {return call.execute();}
         catch(IOException ex) {
             // A reused connection may have closed at the proxy. GET is safe to repeat once.
-            if(!method.equals("GET"))throw ex;
-            return http.newBuilder().retryOnConnectionFailure(true).build().newCall(b.build()).execute();
+            if(!method.equals("GET")||mediaLookup||call.isCanceled()||Thread.currentThread().isInterrupted())throw ex;
+            Call retry=http.newBuilder().retryOnConnectionFailure(true).build().newCall(b.build());
+            if(scope!=null)scope.add(retry);
+            return retry.execute();
         }
     }
     public void login(String username,String password) throws IOException {

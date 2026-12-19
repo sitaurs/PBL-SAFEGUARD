@@ -17,6 +17,35 @@ import * as akun from './pages/akun.js';
 const PAGES = { ringkasan: overview, insiden, kamera, preview, jaringan, statistik, node, inferensi, pemrosesan, oled, stb, audit, akun };
 const view = document.getElementById('view');
 let cleanup = null;
+const silentButton = document.getElementById('silent-toggle');
+let silentState = null, silentBusy = false, silentCheckedAt = 0;
+function showSilent(state) {
+  silentState = state;
+  const known = typeof state?.silent === 'boolean';
+  silentButton.disabled = silentBusy || !known || !role('operator');
+  silentButton.setAttribute('aria-checked', String(known && state.silent));
+  silentButton.classList.toggle('is-silent', known && state.silent);
+  silentButton.querySelector('.silent-label').textContent = !known ? 'Silent · belum terhubung' : state.silent ? 'Silent ON' : 'Silent OFF';
+}
+async function checkSilent() {
+  if (!S.me || silentBusy || Date.now() - silentCheckedAt < 3000) return;
+  silentCheckedAt = Date.now(); silentBusy = true;
+  try { showSilent(await api('/api/alarms/mode')); }
+  catch { showSilent(null); }
+  finally { silentBusy = false; showSilent(silentState); }
+}
+silentButton.addEventListener('click', async () => {
+  if (silentBusy || typeof silentState?.silent !== 'boolean' || !role('operator')) return;
+  const silent = !silentState.silent;
+  silentBusy = true; showSilent(silentState);
+  try {
+    const result = await api('/api/alarms/mode', { silent });
+    showSilent(result);
+    toast(silent ? 'Mode silent aktif. Buzzer ditahan; deteksi dan WhatsApp tetap berjalan.' : 'Mode silent nonaktif. Perintah alarm berikutnya dapat berbunyi.', 'ok');
+    if (result.stop_failed?.length) toast(`Belum dapat mengirim stop ke ${result.stop_failed.join(', ')}. Perintah bunyi baru tetap diblokir.`, 'bad');
+  } catch (e) { showSilent(null); toast(`Mode silent: ${e.message}. Periksa status sebelum mencoba lagi.`, 'bad'); }
+  finally { silentBusy = false; showSilent(silentState); silentCheckedAt = 0; checkSilent(); }
+});
 
 function showLogin(message) {
   stopLive();
@@ -49,6 +78,7 @@ function start() {
     h('button', { class: 'small', onclick: async () => { await api('/api/logout', {}).catch(() => {}); S.me = null; showLogin(); } }, 'Keluar'));
   document.getElementById('side-foot').textContent = `STB ${location.hostname} · LAN only`;
   startLive();
+  silentCheckedAt = 0; checkSilent();
   onLive(recordRing);
   onLive(topbar);
   setInterval(liveAge, 1000);
@@ -77,6 +107,7 @@ function liveAge() {
 }
 
 function topbar(live) {
+  checkSilent();
   const alerts = live.alerts || [];
   const high = alerts.filter((a) => a.level === 'high');
   const med = alerts.filter((a) => a.level === 'med');

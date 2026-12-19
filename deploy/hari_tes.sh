@@ -101,7 +101,7 @@ tar czf - -C sgsm app.py pipeline.py monitor.py store.py selftest.py static | st
 tar czf - -C engine assoc.py core.py tracker.py temporal.py service.py backend_journal.py replay.py engine_selftest.py temporal_selftest.py \
   | stb "mkdir -p /opt/engine && tar xzf - -C /opt/engine"
 stb "python3 -c 'from PIL import Image' 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil"
-tar czf - -C relay relay.py nodes.py inference.py publisher.py image_enhance.py frame_archive.py | stb "tar xzf - -C /opt/relay"
+tar czf - -C relay relay.py nodes.py inference.py publisher.py image_enhance.py frame_archive.py alarm_mode.py | stb "tar xzf - -C /opt/relay"
 ok "kode SGSM, engine, gateway terkirim"
 # Secrets go through stdin as JSON, never on a command line or in the output.
 stb "cat > /tmp/sg_env_update.py" <<'EOF'

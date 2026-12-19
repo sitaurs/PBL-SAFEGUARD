@@ -34,11 +34,15 @@ public class LoginActivity extends AppCompatActivity {
         EditText username=findViewById(R.id.backend_username);
         EditText password=findViewById(R.id.backend_password);
         origin.setText(Backend.origin(this));
+        findViewById(R.id.btn_server_settings).setOnClickListener(v->{
+            View settings=findViewById(R.id.server_settings);
+            settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+        });
         View login=findViewById(R.id.btn_backend_login);
         login.setOnClickListener(v->{
             String address=origin.getText().toString().trim(),name=username.getText().toString().trim();
             String secret=password.getText().toString();
-            if(address.isEmpty()){origin.setError("Isi alamat backend.");return;}
+            if(address.isEmpty()){findViewById(R.id.server_settings).setVisibility(View.VISIBLE);origin.setError("Isi alamat server.");return;}
             if(name.isEmpty()){username.setError("Isi nama akun.");return;}
             if(secret.isEmpty()){password.setError("Isi kata sandi.");return;}
             login.setEnabled(false);status.setText("Menghubungkan ke layanan…");
